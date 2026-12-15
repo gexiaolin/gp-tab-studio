@@ -1,0 +1,250 @@
+import { create } from 'zustand';
+import type {
+  ActiveNote,
+  NotationProfile,
+  ScoreLayoutMode,
+  ScorePaperTheme,
+  SpeedTrainerConfig,
+  StoredSoundFont,
+  StoredTab,
+  TrackItem,
+} from '@/types/tab';
+import { DEMO_SCORES } from '@/data/demoScores';
+
+interface StudioState {
+  // Library & active score
+  localTabs: StoredTab[];
+  activeTab: StoredTab;
+  scoreTitle: string;
+  scoreArtist: string;
+  scoreTempo: number;
+  scoreLoaded: boolean;
+  isLoadingScore: boolean;
+  errorMessage: string | null;
+
+  // Custom SoundFonts
+  customSoundFonts: StoredSoundFont[];
+  activeSoundFontId: string; // 'builtin' or StoredSoundFont.id
+  soundFontProgress: number; // 0 to 1
+
+  // Player state
+  playerReady: boolean;
+  isPlaying: boolean;
+  currentTimeMs: number;
+  endTimeMs: number;
+  currentTick: number;
+  endTick: number;
+  currentBarIndex: number;
+  totalBars: number;
+  playbackSpeed: number; // 0.25 to 2.0
+  masterVolume: number; // 0 to 1
+  metronomeVolume: number; // 0 or 1
+  countInVolume: number; // 0 or 1
+  isLooping: boolean;
+  hasSelectionRange: boolean;
+  selectionStartBar: number | null;
+  selectionEndBar: number | null;
+
+  // Progressive A-B Speed Trainer
+  speedTrainer: SpeedTrainerConfig;
+
+  // Tracks & active notes for Fretboard
+  tracks: TrackItem[];
+  activeNotes: ActiveNote[];
+  fretboardTrackIndex: number;
+
+  // Display & UI settings
+  zoom: number; // 0.6 to 1.8
+  layoutMode: ScoreLayoutMode;
+  notationProfile: NotationProfile;
+  paperTheme: ScorePaperTheme;
+  showLibrary: boolean;
+  showMixer: boolean;
+  showFretboard: boolean;
+  showAlphaTexModal: boolean;
+  showShortcutsModal: boolean;
+
+  // Actions
+  setLocalTabs: (tabs: StoredTab[]) => void;
+  setActiveTab: (tab: StoredTab) => void;
+  setScoreMeta: (meta: {
+    title: string;
+    artist: string;
+    tempo: number;
+    totalBars: number;
+    tracks: TrackItem[];
+  }) => void;
+  setIsLoadingScore: (loading: boolean) => void;
+  setErrorMessage: (msg: string | null) => void;
+
+  setCustomSoundFonts: (sfs: StoredSoundFont[]) => void;
+  setActiveSoundFontId: (id: string) => void;
+  setSoundFontProgress: (progress: number) => void;
+
+  setPlayerReady: (ready: boolean) => void;
+  setIsPlaying: (playing: boolean) => void;
+  setPosition: (pos: {
+    currentTimeMs: number;
+    endTimeMs: number;
+    currentTick: number;
+    endTick: number;
+  }) => void;
+  setCurrentBarIndex: (index: number) => void;
+  setPlaybackSpeed: (speed: number) => void;
+  setMasterVolume: (vol: number) => void;
+  setMetronomeVolume: (vol: number) => void;
+  setCountInVolume: (vol: number) => void;
+  setIsLooping: (looping: boolean) => void;
+  setSelectionRange: (info: {
+    hasRange: boolean;
+    startBar: number | null;
+    endBar: number | null;
+  }) => void;
+
+  updateSpeedTrainer: (patch: Partial<SpeedTrainerConfig>) => void;
+
+  setTracks: (tracks: TrackItem[]) => void;
+  updateTrack: (index: number, patch: Partial<TrackItem>) => void;
+  setActiveNotes: (notes: ActiveNote[]) => void;
+  setFretboardTrackIndex: (index: number) => void;
+
+  setZoom: (zoom: number) => void;
+  setLayoutMode: (mode: ScoreLayoutMode) => void;
+  setNotationProfile: (profile: NotationProfile) => void;
+  setPaperTheme: (theme: ScorePaperTheme) => void;
+  toggleLibrary: () => void;
+  toggleMixer: () => void;
+  toggleFretboard: () => void;
+  setShowAlphaTexModal: (open: boolean) => void;
+  setShowShortcutsModal: (open: boolean) => void;
+}
+
+export const useStudioStore = create<StudioState>((set) => ({
+  localTabs: [],
+  activeTab: DEMO_SCORES[0],
+  scoreTitle: DEMO_SCORES[0].title,
+  scoreArtist: DEMO_SCORES[0].artist,
+  scoreTempo: DEMO_SCORES[0].bpm ?? 92,
+  scoreLoaded: false,
+  isLoadingScore: true,
+  errorMessage: null,
+
+  customSoundFonts: [],
+  activeSoundFontId: 'builtin',
+  soundFontProgress: 0,
+
+  playerReady: false,
+  isPlaying: false,
+  currentTimeMs: 0,
+  endTimeMs: 0,
+  currentTick: 0,
+  endTick: 0,
+  currentBarIndex: 0,
+  totalBars: 0,
+  playbackSpeed: 1.0,
+  masterVolume: 0.9,
+  metronomeVolume: 0,
+  countInVolume: 0,
+  isLooping: false,
+  hasSelectionRange: false,
+  selectionStartBar: null,
+  selectionEndBar: null,
+
+  speedTrainer: {
+    enabled: false,
+    startSpeed: 0.6,
+    targetSpeed: 1.0,
+    stepPercent: 5,
+    loopsPerStep: 2,
+    completedLoopsInStep: 0,
+  },
+
+  tracks: [],
+  activeNotes: [],
+  fretboardTrackIndex: 0,
+
+  zoom: 1.0,
+  layoutMode: 'page',
+  notationProfile: 'default',
+  paperTheme: 'paper',
+  showLibrary: typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  showMixer: false,
+  showFretboard: true,
+  showAlphaTexModal: false,
+  showShortcutsModal: false,
+
+  setLocalTabs: (localTabs) => set({ localTabs }),
+  setActiveTab: (activeTab) =>
+    set({
+      activeTab,
+      errorMessage: null,
+      isLoadingScore: true,
+      currentTimeMs: 0,
+      currentTick: 0,
+      currentBarIndex: 0,
+      activeNotes: [],
+      hasSelectionRange: false,
+      selectionStartBar: null,
+      selectionEndBar: null,
+    }),
+  setScoreMeta: ({ title, artist, tempo, totalBars, tracks }) =>
+    set((state) => ({
+      scoreTitle: title || state.activeTab.title,
+      scoreArtist: artist || state.activeTab.artist,
+      scoreTempo: tempo || 120,
+      totalBars,
+      tracks,
+      fretboardTrackIndex:
+        tracks.find((t) => t.selected && !t.isPercussion && t.stringCount > 0)?.index ?? 0,
+      scoreLoaded: true,
+      isLoadingScore: false,
+      errorMessage: null,
+    })),
+  setIsLoadingScore: (isLoadingScore) => set({ isLoadingScore }),
+  setErrorMessage: (errorMessage) => set({ errorMessage, isLoadingScore: false }),
+
+  setCustomSoundFonts: (customSoundFonts) => set({ customSoundFonts }),
+  setActiveSoundFontId: (activeSoundFontId) => set({ activeSoundFontId }),
+  setSoundFontProgress: (soundFontProgress) => set({ soundFontProgress }),
+
+  setPlayerReady: (playerReady) => set({ playerReady }),
+  setIsPlaying: (isPlaying) => set({ isPlaying }),
+  setPosition: ({ currentTimeMs, endTimeMs, currentTick, endTick }) =>
+    set({ currentTimeMs, endTimeMs, currentTick, endTick }),
+  setCurrentBarIndex: (currentBarIndex) => set({ currentBarIndex }),
+  setPlaybackSpeed: (playbackSpeed) =>
+    set({ playbackSpeed: Math.max(0.25, Math.min(2.0, Number(playbackSpeed.toFixed(2)))) }),
+  setMasterVolume: (masterVolume) => set({ masterVolume }),
+  setMetronomeVolume: (metronomeVolume) => set({ metronomeVolume }),
+  setCountInVolume: (countInVolume) => set({ countInVolume }),
+  setIsLooping: (isLooping) => set({ isLooping }),
+  setSelectionRange: ({ hasRange, startBar, endBar }) =>
+    set({
+      hasSelectionRange: hasRange,
+      selectionStartBar: startBar,
+      selectionEndBar: endBar,
+    }),
+
+  updateSpeedTrainer: (patch) =>
+    set((state) => ({
+      speedTrainer: { ...state.speedTrainer, ...patch },
+    })),
+
+  setTracks: (tracks) => set({ tracks }),
+  updateTrack: (index, patch) =>
+    set((state) => ({
+      tracks: state.tracks.map((t) => (t.index === index ? { ...t, ...patch } : t)),
+    })),
+  setActiveNotes: (activeNotes) => set({ activeNotes }),
+  setFretboardTrackIndex: (fretboardTrackIndex) => set({ fretboardTrackIndex }),
+
+  setZoom: (zoom) => set({ zoom: Math.max(0.6, Math.min(1.8, Number(zoom.toFixed(2)))) }),
+  setLayoutMode: (layoutMode) => set({ layoutMode }),
+  setNotationProfile: (notationProfile) => set({ notationProfile }),
+  setPaperTheme: (paperTheme) => set({ paperTheme }),
+  toggleLibrary: () => set((state) => ({ showLibrary: !state.showLibrary })),
+  toggleMixer: () => set((state) => ({ showMixer: !state.showMixer })),
+  toggleFretboard: () => set((state) => ({ showFretboard: !state.showFretboard })),
+  setShowAlphaTexModal: (showAlphaTexModal) => set({ showAlphaTexModal }),
+  setShowShortcutsModal: (showShortcutsModal) => set({ showShortcutsModal }),
+}));

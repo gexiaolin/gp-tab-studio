@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  /* Custom sleek scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.24);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.42);
+  }
+}
+
+/* alphaTab playback cursor, bar highlight, and range selection styling */
+.at-cursor-bar {
+  background: rgba(245, 158, 11, 0.14);
+  border-radius: 4px;
+  transition: background-color 120ms ease;
+}
+
+.at-cursor-beat {
+  background: rgba(245, 158, 11, 0.92);
+  width: 3px !important;
+  border-radius: 999px;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.65);
+}
+
+.at-selection div {
+  background: rgba(56, 189, 248, 0.22);
+  border-radius: 4px;
+}
+
+.at-highlight * {
+  fill: #f59e0b !important;
+  stroke: #f59e0b !important;
+}
+
+/* Dark-mode score variant highlight adjustment */
+.score-surface-dark .at-cursor-bar {
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.score-surface-dark .at-selection div {
+  background: rgba(56, 189, 248, 0.28);
+}
+
+/* Clean custom range sliders */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].studio-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.24);
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #f59e0b;
+  border: 2px solid #0d1017;
+  margin-top: -5px;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.45);
+  transition: transform 120ms ease;
+}
+
+input[type="range"].studio-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}

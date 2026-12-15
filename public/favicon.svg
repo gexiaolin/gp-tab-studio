@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#181b25" />
+      <stop offset="100%" stop-color="#0d1017" />
+    </linearGradient>
+    <linearGradient id="accent" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f97316" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)" stroke="#2d3345" stroke-width="2" />
+  <!-- 6 guitar strings -->
+  <line x1="12" y1="18" x2="52" y2="18" stroke="#4b5563" stroke-width="1.4" stroke-linecap="round" />
+  <line x1="12" y1="24" x2="52" y2="24" stroke="#4b5563" stroke-width="1.6" stroke-linecap="round" />
+  <line x1="12" y1="30" x2="52" y2="30" stroke="#6b7280" stroke-width="1.8" stroke-linecap="round" />
+  <line x1="12" y1="36" x2="52" y2="36" stroke="#6b7280" stroke-width="2" stroke-linecap="round" />
+  <line x1="12" y1="42" x2="52" y2="42" stroke="#9ca3af" stroke-width="2.2" stroke-linecap="round" />
+  <line x1="12" y1="48" x2="52" y2="48" stroke="#9ca3af" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Fret markers / active notes -->
+  <circle cx="22" cy="36" r="4.5" fill="url(#accent)" />
+  <circle cx="34" cy="24" r="4.5" fill="url(#accent)" />
+  <circle cx="44" cy="18" r="4.5" fill="#38bdf8" />
+  <!-- Play indicator bar -->
+  <line x1="34" y1="13" x2="34" y2="52" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="3 3" />
+</svg>

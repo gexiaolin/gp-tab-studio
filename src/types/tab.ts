@@ -1,0 +1,71 @@
+export type TabFormat = 'gp3' | 'gp4' | 'gp5' | 'gpx' | 'gp' | 'tex' | 'xml';
+
+export interface StoredTab {
+  id: string;
+  title: string;
+  artist: string;
+  fileName: string;
+  format: TabFormat;
+  /** Raw binary content for Guitar Pro / MusicXML files */
+  data?: ArrayBuffer;
+  /** Plain text content for AlphaTex files */
+  tex?: string;
+  trackCount?: number;
+  bpm?: number;
+  favorite: boolean;
+  isDemo?: boolean;
+  tags?: string[];
+  description?: string;
+  createdAt: number;
+  lastOpenedAt: number;
+}
+
+export interface StoredSoundFont {
+  id: string;
+  name: string;
+  fileName: string;
+  size: number;
+  data: ArrayBuffer;
+  createdAt: number;
+}
+
+export interface TrackItem {
+  index: number;
+  name: string;
+  shortName: string;
+  isPercussion: boolean;
+  stringCount: number;
+  /** MIDI tuning pitches from highest string (string 1) to lowest string */
+  tuning: number[];
+  capo: number;
+  volume: number; // 0 to 1.5 (normalized multiplier for alphaTab changeTrackVolume)
+  mute: boolean;
+  solo: boolean;
+  transpose: number; // -12 to +12 semitones
+  selected: boolean;
+}
+
+export interface ActiveNote {
+  /** 1-based string index where 1 = highest string (e.g., high E) */
+  stringNumber: number;
+  fret: number;
+  midiValue: number;
+  trackIndex: number;
+  isDead?: boolean;
+  isGhost?: boolean;
+  isHammerPull?: boolean;
+  isBend?: boolean;
+}
+
+export type ScoreLayoutMode = 'page' | 'horizontal';
+export type NotationProfile = 'default' | 'tab' | 'score';
+export type ScorePaperTheme = 'paper' | 'dark';
+
+export interface SpeedTrainerConfig {
+  enabled: boolean;
+  startSpeed: number; // e.g. 0.6
+  targetSpeed: number; // e.g. 1.0
+  stepPercent: number; // e.g. 5 (meaning +0.05)
+  loopsPerStep: number; // e.g. 2
+  completedLoopsInStep: number;
+}
