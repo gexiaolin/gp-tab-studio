@@ -1,17 +1,22 @@
 {
   "name": "gp-tab-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first open-source Guitar Pro (GP3/GP4/GP5/GPX/GP) & AlphaTex tab viewer, player, and practice studio.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "dependencies": {
     "@coderline/alphatab": "^1.6.0",
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.2.0",
     "dexie": "^4.0.11",
     "lucide-react": "^0.487.0",
     "react": "^19.0.0",
@@ -21,6 +26,7 @@
   "devDependencies": {
     "@coderline/alphatab-vite": "^1.6.0",
     "@tailwindcss/vite": "^4.1.0",
+    "@tauri-apps/cli": "^2.5.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

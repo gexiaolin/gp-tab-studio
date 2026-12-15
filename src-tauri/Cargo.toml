@@ -1,0 +1,22 @@
+[package]
+name = "gp-tab-studio"
+version = "0.2.0"
+description = "Local-first open-source Guitar Pro (GP3/GP4/GP5/GPX/GP) & AlphaTex tab viewer, player, and practice studio"
+authors = ["GeXiaolin"]
+license = "MIT"
+repository = "https://github.com/gexiaolin/gp-tab-studio"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "gp_tab_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

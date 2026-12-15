@@ -1,0 +1,65 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "GP Tab Studio",
+  "version": "0.2.0",
+  "identifier": "io.github.gexiaolin.gptabstudio",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "GP Tab Studio",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 800,
+        "minHeight": 560,
+        "resizable": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Music",
+    "shortDescription": "Local-first Guitar Pro & AlphaTex tab viewer and practice studio",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["gp", "gp3", "gp4", "gp5", "gpx"],
+        "name": "Guitar Pro Tablature",
+        "description": "Guitar Pro Tablature File",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["tex", "alphatex"],
+        "name": "AlphaTex Tablature",
+        "description": "AlphaTex Score File",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["musicxml", "mxl"],
+        "name": "MusicXML Score",
+        "description": "MusicXML Score File",
+        "role": "Viewer"
+      }
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    }
+  }
+}

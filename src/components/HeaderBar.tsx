@@ -15,10 +15,12 @@ import {
 } from 'lucide-react';
 import { useStudioStore } from '@/store/useStudioStore';
 import { ACCEPTED_TAB_EXTENSIONS } from '@/utils/music';
+import { isTauriDesktop } from '@/utils/tauriBridge';
 import type { NotationProfile, ScoreLayoutMode } from '@/types/tab';
 
 interface HeaderBarProps {
   onImportFiles: (files: FileList | File[]) => Promise<void>;
+  onOpenNativeFiles?: () => Promise<void>;
   wakeLockSupported: boolean;
   wakeLockActive: boolean;
   onToggleWakeLock: () => void;
@@ -26,12 +28,14 @@ interface HeaderBarProps {
 
 export function HeaderBar({
   onImportFiles,
+  onOpenNativeFiles,
   wakeLockSupported,
   wakeLockActive,
   onToggleWakeLock,
 }: HeaderBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showViewMenu, setShowViewMenu] = useState(false);
+  const desktopMode = isTauriDesktop();
 
   const scoreTitle = useStudioStore((s) => s.scoreTitle);
   const scoreArtist = useStudioStore((s) => s.scoreArtist);
@@ -79,8 +83,14 @@ export function HeaderBar({
           <div className="hidden leading-tight md:block">
             <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-zinc-100">
               <span>GP Tab Studio</span>
-              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                LOCAL
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                  desktopMode
+                    ? 'bg-sky-500/20 text-sky-300'
+                    : 'bg-white/10 text-amber-300'
+                }`}
+              >
+                {desktopMode ? 'DESKTOP' : 'LOCAL'}
               </span>
             </div>
             <p className="text-[11px] text-zinc-400">纯前端本地吉他谱练琴工作室</p>
@@ -123,7 +133,13 @@ export function HeaderBar({
 
         <button
           type="button"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => {
+            if (desktopMode && onOpenNativeFiles) {
+              void onOpenNativeFiles();
+            } else {
+              fileInputRef.current?.click();
+            }
+          }}
           className="flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-zinc-950 shadow-sm shadow-amber-500/20 transition hover:bg-amber-400"
         >
           <FolderOpen className="h-3.5 w-3.5" />

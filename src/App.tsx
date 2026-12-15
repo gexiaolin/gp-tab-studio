@@ -22,6 +22,18 @@ import { useWakeLock } from '@/hooks/useWakeLock';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { StoredSoundFont, StoredTab } from '@/types/tab';
 import { detectTabFormat, stripFileExtension } from '@/utils/music';
+import {
+  isTauriDesktop,
+  nativePayloadToStoredTab,
+  pickNativeTabFilePaths,
+  pickNativeTabFolder,
+  readNativeTabFile,
+  scanNativeTabFolder,
+  subscribeExternalFileOpens,
+  type ScannedTabEntry,
+} from '@/utils/tauriBridge';
+
+const DESKTOP_FOLDER_STORAGE_KEY = 'gp-tab-studio:desktop-folder';
 
 export default function App() {
   const scoreContainerRef = useRef<HTMLDivElement | null>(null);
@@ -29,6 +41,17 @@ export default function App() {
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const [desktopFolderPath, setDesktopFolderPath] = useState<string | null>(() => {
+    if (!isTauriDesktop()) return null;
+    try {
+      return window.localStorage.getItem(DESKTOP_FOLDER_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [desktopFolderFiles, setDesktopFolderFiles] = useState<ScannedTabEntry[]>([]);
+  const [isScanningFolder, setIsScanningFolder] = useState(false);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -42,6 +65,11 @@ export default function App() {
 
   const controller = useAlphaTab(scoreContainerRef, scoreScrollRef);
   const wakeLock = useWakeLock();
+
+  const refreshLocalTabs = useCallback(async () => {
+    const tabs = await listLocalTabs();
+    useStudioStore.getState().setLocalTabs(tabs);
+  }, []);
 
   // Hydrate local IndexedDB tabs & SoundFonts on mount
   useEffect(() => {
@@ -60,10 +88,162 @@ export default function App() {
     })();
   }, []);
 
-  const refreshLocalTabs = useCallback(async () => {
-    const tabs = await listLocalTabs();
-    useStudioStore.getState().setLocalTabs(tabs);
+  // Desktop: auto-scan saved local tab folder on startup
+  const loadDesktopFolder = useCallback(
+    async (folderPath: string, silent = false) => {
+      if (!isTauriDesktop()) return;
+      setIsScanningFolder(true);
+      try {
+        const entries = await scanNativeTabFolder(folderPath);
+        setDesktopFolderPath(folderPath);
+        setDesktopFolderFiles(entries);
+        try {
+          window.localStorage.setItem(DESKTOP_FOLDER_STORAGE_KEY, folderPath);
+        } catch {
+          // Ignore storage quota errors
+        }
+        if (!silent) {
+          showToast(`已扫描目录，发现 ${entries.length} 份曲谱`);
+        }
+      } catch (err) {
+        if (!silent) {
+          showToast(err instanceof Error ? err.message : '扫描目录失败');
+        }
+      } finally {
+        setIsScanningFolder(false);
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    if (isTauriDesktop() && desktopFolderPath) {
+      void loadDesktopFolder(desktopFolderPath, true);
+    }
+    // Only auto-scan on initial mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Import native file paths (from OS file picker or Finder/Explorer double-click)
+  const handleImportNativePaths = useCallback(
+    async (paths: string[]) => {
+      let importedCount = 0;
+      let latestTab: StoredTab | null = null;
+
+      for (const filePath of paths) {
+        try {
+          const payload = await readNativeTabFile(filePath);
+          const tab = nativePayloadToStoredTab(payload);
+          if (!tab) {
+            showToast(`暂不支持该格式：${payload.fileName}`);
+            continue;
+          }
+          await saveLocalTab(tab);
+          latestTab = tab;
+          importedCount += 1;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : `读取文件失败：${filePath}`);
+        }
+      }
+
+      if (importedCount > 0 && latestTab) {
+        await refreshLocalTabs();
+        useStudioStore.getState().setActiveTab(latestTab);
+        showToast(
+          importedCount === 1
+            ? `已打开本地曲谱：${latestTab.title}`
+            : `已导入 ${importedCount} 份本地曲谱`
+        );
+      }
+    },
+    [refreshLocalTabs, showToast]
+  );
+
+  // Desktop: listen for macOS Finder double-click / CLI open-file events
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+
+    void subscribeExternalFileOpens((paths) => {
+      if (!cancelled && paths.length > 0) {
+        void handleImportNativePaths(paths);
+      }
+    }).then((fn) => {
+      if (cancelled) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [handleImportNativePaths]);
+
+  const handleOpenNativeFiles = useCallback(async () => {
+    if (!isTauriDesktop()) return;
+    try {
+      const paths = await pickNativeTabFilePaths();
+      if (paths.length > 0) {
+        await handleImportNativePaths(paths);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '打开文件对话框失败');
+    }
+  }, [handleImportNativePaths, showToast]);
+
+  const handlePickDesktopFolder = useCallback(async () => {
+    if (!isTauriDesktop()) return;
+    try {
+      const folder = await pickNativeTabFolder();
+      if (folder) {
+        await loadDesktopFolder(folder);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '选择文件夹失败');
+    }
+  }, [loadDesktopFolder, showToast]);
+
+  const handleRefreshDesktopFolder = useCallback(async () => {
+    if (desktopFolderPath) {
+      await loadDesktopFolder(desktopFolderPath);
+    }
+  }, [desktopFolderPath, loadDesktopFolder]);
+
+  const handleClearDesktopFolder = useCallback(() => {
+    setDesktopFolderPath(null);
+    setDesktopFolderFiles([]);
+    try {
+      window.localStorage.removeItem(DESKTOP_FOLDER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    showToast('已解除本地目录关联');
+  }, [showToast]);
+
+  const handleOpenDiskTab = useCallback(
+    async (entry: ScannedTabEntry) => {
+      try {
+        const payload = await readNativeTabFile(entry.path);
+        const tab = nativePayloadToStoredTab(payload, { ephemeral: true });
+        if (!tab) {
+          showToast(`暂不支持该格式：${entry.fileName}`);
+          return;
+        }
+        const store = useStudioStore.getState();
+        store.setActiveTab(tab);
+        if (window.innerWidth < 1024 && store.showLibrary) {
+          store.toggleLibrary();
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : `打开失败：${entry.fileName}`);
+      }
+    },
+    [showToast]
+  );
 
   const handleImportFiles = useCallback(
     async (files: FileList | File[]) => {
@@ -257,6 +437,7 @@ export default function App() {
       {/* Top Studio Header */}
       <HeaderBar
         onImportFiles={handleImportFiles}
+        onOpenNativeFiles={handleOpenNativeFiles}
         wakeLockSupported={wakeLock.supported}
         wakeLockActive={wakeLock.active}
         onToggleWakeLock={() => void wakeLock.toggle()}
@@ -266,6 +447,14 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <LibrarySidebar
           onImportFiles={handleImportFiles}
+          onOpenNativeFiles={handleOpenNativeFiles}
+          desktopFolderPath={desktopFolderPath}
+          desktopFolderFiles={desktopFolderFiles}
+          isScanningFolder={isScanningFolder}
+          onPickDesktopFolder={handlePickDesktopFolder}
+          onRefreshDesktopFolder={handleRefreshDesktopFolder}
+          onClearDesktopFolder={handleClearDesktopFolder}
+          onOpenDiskTab={handleOpenDiskTab}
           onSelectTab={handleSelectTab}
           onToggleFavorite={handleToggleFavorite}
           onDeleteTab={handleDeleteTab}
