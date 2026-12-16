@@ -33,6 +33,7 @@ interface HeaderBarProps {
   wakeLockSupported: boolean;
   wakeLockActive: boolean;
   onToggleWakeLock: () => void;
+  onToggleBackingHeader: () => void;
   ampActive?: boolean;
   midiConnected?: boolean;
 }
@@ -43,6 +44,7 @@ export function HeaderBar({
   wakeLockSupported,
   wakeLockActive,
   onToggleWakeLock,
+  onToggleBackingHeader,
   ampActive = false,
   midiConnected = false,
 }: HeaderBarProps) {
@@ -60,6 +62,7 @@ export function HeaderBar({
   const showFretboard = useStudioStore((s) => s.showFretboard);
   const showBackingPanel = useStudioStore((s) => s.showBackingPanel);
   const backingLoaded = useStudioStore((s) => s.backingTrack.loaded);
+  const backingEnabled = useStudioStore((s) => s.backingTrack.enabled);
   const showWaitModePanel = useStudioStore((s) => s.showWaitModePanel);
   const showTunerModal = useStudioStore((s) => s.showTunerModal);
   const showPedalboardModal = useStudioStore((s) => s.showPedalboardModal);
@@ -72,7 +75,6 @@ export function HeaderBar({
   const toggleLibrary = useStudioStore((s) => s.toggleLibrary);
   const toggleMixer = useStudioStore((s) => s.toggleMixer);
   const toggleFretboard = useStudioStore((s) => s.toggleFretboard);
-  const toggleBackingPanel = useStudioStore((s) => s.toggleBackingPanel);
   const toggleWaitModePanel = useStudioStore((s) => s.toggleWaitModePanel);
   const setZoom = useStudioStore((s) => s.setZoom);
   const setLayoutMode = useStudioStore((s) => s.setLayoutMode);
@@ -225,20 +227,24 @@ export function HeaderBar({
           <span className="hidden 2xl:inline">{t.waitMode}</span>
         </button>
 
-        {/* Backing Track Sync Button */}
+        {/* Backing Track Sync Button (clicking while open closes panel & turns off backing) */}
         <button
           type="button"
-          onClick={toggleBackingPanel}
-          title={t.backingTrackTooltip}
+          onClick={onToggleBackingHeader}
+          title={
+            showBackingPanel && backingLoaded && backingEnabled
+              ? t.backingClickToTurnOff
+              : t.backingTrackTooltip
+          }
           className={`relative flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition xl:px-2.5 ${
-            showBackingPanel || backingLoaded
+            showBackingPanel || (backingLoaded && backingEnabled)
               ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
               : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
           }`}
         >
           <AudioWaveform className="h-3.5 w-3.5 text-sky-400" />
           <span className="hidden xl:inline">{t.backingTrack}</span>
-          {backingLoaded && (
+          {backingLoaded && backingEnabled && (
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
           )}
         </button>

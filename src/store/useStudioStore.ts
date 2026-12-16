@@ -185,6 +185,7 @@ const EMPTY_BACKING_TRACK: BackingTrackUiState = {
   pitchSemitones: 0,
   volume: 0.85,
   enabled: true,
+  generatedStyle: null,
 };
 
 export const useStudioStore = create<StudioState>((set) => ({

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react';
+import type { model } from '@coderline/alphatab';
+import { BackingTrackEngine } from '@/audio/backingTrackEngine';
 import {
-  BackingTrackEngine,
-  generateSyntheticGrooveWav,
-} from '@/audio/backingTrackEngine';
+  buildFallbackBlueprint,
+  extractAccompanimentBlueprint,
+  renderSmartAccompanimentWav,
+  type ResolvedBackingStyle,
+} from '@/audio/smartBackingGenerator';
 import {
   deleteBackingTrackForTab,
   getBackingTrackForTab,
@@ -11,11 +15,11 @@ import {
 } from '@/db/libraryDb';
 import { translations } from '@/i18n/translations';
 import { useStudioStore } from '@/store/useStudioStore';
-import type { StoredBackingTrack } from '@/types/tab';
+import type { BackingStyleId, StoredBackingTrack } from '@/types/tab';
 
 export interface BackingTrackController {
   importAudioFile: (file: File) => Promise<void>;
-  generateDemoTrack: () => Promise<void>;
+  generateDemoTrack: (style?: BackingStyleId) => Promise<void>;
   removeBackingTrack: () => Promise<void>;
   updateBackingParams: (
     patch: Partial<{
@@ -27,9 +31,20 @@ export interface BackingTrackController {
     }>
   ) => void;
   toggleBackingOnlyAudio: () => void;
+  toggleBackingFromHeader: () => void;
 }
 
-export function useBackingTrack(showToast: (msg: string) => void): BackingTrackController {
+const STYLE_LABELS: Record<ResolvedBackingStyle, { zh: string; en: string }> = {
+  'ballad-cajon': { zh: '抒情箱鼓', en: 'Ballad Cajon' },
+  'folk-rimshot': { zh: '民谣轻鼓', en: 'Folk Rimshot' },
+  'pop-rock': { zh: '流行摇滚', en: 'Pop Rock' },
+  'ambient-strings': { zh: '纯贝斯弦乐', en: 'Bass & Strings' },
+};
+
+export function useBackingTrack(
+  showToast: (msg: string) => void,
+  getActiveScore: () => model.Score | null
+): BackingTrackController {
   const engineRef = useRef<BackingTrackEngine | null>(null);
   const prevMasterVolumeRef = useRef<number>(0.9);
   const lastSyncCheckRef = useRef<number>(0);
@@ -190,7 +205,13 @@ export function useBackingTrack(showToast: (msg: string) => void): BackingTrackC
   ]);
 
   const loadRawBackingArrayBuffer = useCallback(
-    async (fileName: string, mimeType: string, data: ArrayBuffer, customToast?: string) => {
+    async (
+      fileName: string,
+      mimeType: string,
+      data: ArrayBuffer,
+      customToast?: string,
+      generatedStyle: BackingStyleId | null = null
+    ) => {
       const engine = engineRef.current;
       if (!engine) return;
       const store = useStudioStore.getState();
@@ -213,7 +234,7 @@ export function useBackingTrack(showToast: (msg: string) => void): BackingTrackC
           offsetMs: 0,
           syncRatio: 1.0,
           pitchSemitones: 0,
-          volume: 0.85,
+          volume: 0.72,
           enabled: true,
           createdAt: Date.now(),
         };
@@ -225,7 +246,7 @@ export function useBackingTrack(showToast: (msg: string) => void): BackingTrackC
           syncRatio: 1.0,
           tempoRate: useStudioStore.getState().playbackSpeed,
           pitchSemitones: 0,
-          volume: 0.85,
+          volume: 0.72,
           enabled: true,
         });
 
@@ -238,8 +259,9 @@ export function useBackingTrack(showToast: (msg: string) => void): BackingTrackC
           offsetMs: 0,
           syncRatio: 1.0,
           pitchSemitones: 0,
-          volume: 0.85,
+          volume: 0.72,
           enabled: true,
+          generatedStyle,
         });
 
         if (useStudioStore.getState().isPlaying) {
@@ -261,36 +283,44 @@ export function useBackingTrack(showToast: (msg: string) => void): BackingTrackC
   const importAudioFile = useCallback(
     async (file: File) => {
       const data = await file.arrayBuffer();
-      await loadRawBackingArrayBuffer(file.name, file.type || 'audio/mpeg', data);
+      await loadRawBackingArrayBuffer(file.name, file.type || 'audio/mpeg', data, undefined, null);
     },
     [loadRawBackingArrayBuffer]
   );
 
-  const generateDemoTrack = useCallback(async () => {
-    const store = useStudioStore.getState();
-    const isWaltz = store.activeTab.id === 'demo-baroque-em-etude';
-    const rootMidi =
-      store.activeTab.id === 'demo-sunrise-arpeggio'
-        ? 36 // C2
-        : store.activeTab.id === 'demo-baroque-em-etude'
-          ? 28 // E1
-          : 33; // A1
+  const generateDemoTrack = useCallback(
+    async (requestedStyle: BackingStyleId = 'auto') => {
+      const store = useStudioStore.getState();
+      const score = getActiveScore();
 
-    const wav = generateSyntheticGrooveWav({
-      bpm: store.scoreTempo || 100,
-      bars: Math.max(4, store.totalBars || 8),
-      beatsPerBar: isWaltz ? 3 : 4,
-      rootMidi,
-    });
+      store.setBackingTrack({ isDecoding: true });
 
-    const dict = translations[store.locale];
-    await loadRawBackingArrayBuffer(
-      `${store.scoreTitle || 'Demo'} (Groove Backing).wav`,
-      'audio/wav',
-      wav,
-      dict.toastBackingDemoReady
-    );
-  }, [loadRawBackingArrayBuffer]);
+      // Yield one frame so the loading spinner renders cleanly before synthesis
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
+
+      try {
+        const blueprint = score
+          ? extractAccompanimentBlueprint(score)
+          : buildFallbackBlueprint(store.scoreTempo || 92, store.totalBars || 8);
+
+        const { wav, resolvedStyle } = renderSmartAccompanimentWav(blueprint, requestedStyle);
+        const styleName = STYLE_LABELS[resolvedStyle][store.locale];
+        const dict = translations[store.locale];
+
+        await loadRawBackingArrayBuffer(
+          `${store.scoreTitle || 'Score'} · ${styleName}.wav`,
+          'audio/wav',
+          wav,
+          dict.toastSmartBackingReady(styleName, blueprint.bars.length),
+          resolvedStyle
+        );
+      } catch (err) {
+        useStudioStore.getState().setBackingTrack({ isDecoding: false });
+        showToast(err instanceof Error ? `智能伴奏生成失败：${err.message}` : '智能伴奏生成失败');
+      }
+    },
+    [getActiveScore, loadRawBackingArrayBuffer, showToast]
+  );
 
   const removeBackingTrack = useCallback(async () => {
     const tabId = useStudioStore.getState().activeTab.id;
@@ -344,11 +374,34 @@ export function useBackingTrack(showToast: (msg: string) => void): BackingTrackC
     }
   }, [showToast]);
 
+  const toggleBackingFromHeader = useCallback(() => {
+    const store = useStudioStore.getState();
+    const dict = translations[store.locale];
+    if (store.showBackingPanel) {
+      // Panel is open: clicking header backing icon closes panel AND turns off backing audio
+      store.setShowBackingPanel(false);
+      if (store.backingTrack.loaded && store.backingTrack.enabled) {
+        store.setBackingTrack({ enabled: false });
+        if (store.masterVolume <= 0.02) {
+          store.setMasterVolume(prevMasterVolumeRef.current || 0.9);
+        }
+        showToast(dict.toastBackingDisabled);
+      }
+    } else {
+      // Panel is closed: open panel and re-enable loaded backing track if it was muted
+      store.setShowBackingPanel(true);
+      if (store.backingTrack.loaded && !store.backingTrack.enabled) {
+        store.setBackingTrack({ enabled: true });
+      }
+    }
+  }, [showToast]);
+
   return {
     importAudioFile,
     generateDemoTrack,
     removeBackingTrack,
     updateBackingParams,
     toggleBackingOnlyAudio,
+    toggleBackingFromHeader,
   };
 }

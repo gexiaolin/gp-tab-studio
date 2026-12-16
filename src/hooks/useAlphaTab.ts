@@ -199,6 +199,7 @@ export interface AlphaTabController {
   printScore: () => void;
   downloadMidi: () => void;
   reloadActiveTab: (tab: StoredTab) => void;
+  getActiveScore: () => model.Score | null;
 }
 
 export function useAlphaTab(
@@ -828,6 +829,10 @@ export function useAlphaTab(
     [loadTabIntoApi]
   );
 
+  const getActiveScore = useCallback(() => {
+    return apiRef.current?.score ?? null;
+  }, []);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -940,5 +945,6 @@ export function useAlphaTab(
     printScore,
     downloadMidi,
     reloadActiveTab,
+    getActiveScore,
   };
 }

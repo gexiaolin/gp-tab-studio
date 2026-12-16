@@ -95,7 +95,7 @@ export default function App() {
   const controller = useAlphaTab(scoreContainerRef, scoreScrollRef, {
     onPrefsRestored: handlePrefsRestored,
   });
-  const backingController = useBackingTrack(showToast);
+  const backingController = useBackingTrack(showToast, controller.getActiveScore);
   const amp = useGuitarAmp();
   const midi = useMidiFootswitch({
     playPause: controller.playPause,
@@ -584,6 +584,7 @@ export default function App() {
         wakeLockSupported={wakeLock.supported}
         wakeLockActive={wakeLock.active}
         onToggleWakeLock={() => void wakeLock.toggle()}
+        onToggleBackingHeader={backingController.toggleBackingFromHeader}
         ampActive={amp.liveInputActive || amp.testRiffActive}
         midiConnected={midi.connected}
       />
