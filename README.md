@@ -5,11 +5,14 @@
 [![React 19](https://img.shields.io/badge/React-19-61DAFB.svg)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6.svg)](https://www.typescriptlang.org/)
 
+**简体中文** | [English](./README.en.md)
+
 > **纯前端 + Tauri 2 原生桌面端、本地优先（Local-First）的开源 Guitar Pro 吉他谱查看、播放与练琴工作室。**
 >
 > **Local-first, open-source Guitar Pro (`.gp3` / `.gp4` / `.gp5` / `.gpx` / `.gp`), MusicXML, and AlphaTex tablature player & practice studio — runs as both a zero-server Web PWA and a lightweight ~6 MB native Tauri 2 desktop app.**
 
-🌐 **在线演示 / Live Demo**: https://gexiaolin.github.io/gp-tab-studio/
+🌐 **在线演示 / Live Demo**: https://gexiaolin.github.io/gp-tab-studio/  
+📦 **桌面端安装包 / Desktop Releases**: https://github.com/gexiaolin/gp-tab-studio/releases
 
 ---
 
