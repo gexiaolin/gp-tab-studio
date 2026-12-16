@@ -21,6 +21,7 @@ export function ShortcutsModal() {
     { key: 'T', desc: t.shortcutTuner },
     { key: 'B', desc: t.shortcutBacking },
     { key: 'W', desc: t.shortcutWaitMode },
+    { key: 'P', desc: t.shortcutPedalboard },
   ];
 
   return (

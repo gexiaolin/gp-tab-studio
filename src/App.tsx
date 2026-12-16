@@ -5,6 +5,8 @@ import { CapoHelperModal } from '@/components/CapoHelperModal';
 import { FretboardVisualizer } from '@/components/FretboardVisualizer';
 import { HeaderBar } from '@/components/HeaderBar';
 import { LibrarySidebar } from '@/components/LibrarySidebar';
+import { MidiControlModal } from '@/components/MidiControlModal';
+import { PedalboardModal } from '@/components/PedalboardModal';
 import { PlayerTransportBar } from '@/components/PlayerTransportBar';
 import { PracticeStatsModal } from '@/components/PracticeStatsModal';
 import { ScoreViewport } from '@/components/ScoreViewport';
@@ -28,6 +30,8 @@ import {
 } from '@/db/libraryDb';
 import { useAlphaTab } from '@/hooks/useAlphaTab';
 import { useBackingTrack } from '@/hooks/useBackingTrack';
+import { useGuitarAmp } from '@/hooks/useGuitarAmp';
+import { useMidiFootswitch } from '@/hooks/useMidiFootswitch';
 import { usePracticeTracker } from '@/hooks/usePracticeTracker';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { translations } from '@/i18n/translations';
@@ -92,6 +96,33 @@ export default function App() {
     onPrefsRestored: handlePrefsRestored,
   });
   const backingController = useBackingTrack(showToast);
+  const amp = useGuitarAmp();
+  const midi = useMidiFootswitch({
+    playPause: controller.playPause,
+    stop: controller.stop,
+    toggleLoop: () => {
+      const s = useStudioStore.getState();
+      s.setIsLooping(!s.isLooping);
+    },
+    speedDown: () => {
+      const s = useStudioStore.getState();
+      s.setPlaybackSpeed(s.playbackSpeed - 0.05);
+    },
+    speedUp: () => {
+      const s = useStudioStore.getState();
+      s.setPlaybackSpeed(s.playbackSpeed + 0.05);
+    },
+    toggleMetronome: () => {
+      const s = useStudioStore.getState();
+      s.setMetronomeVolume(s.metronomeVolume > 0 ? 0 : 1);
+    },
+    waitModeNext: () => {
+      window.dispatchEvent(new CustomEvent('gp-tab-studio:wait-mode-next'));
+    },
+    togglePedalboard: () => {
+      useStudioStore.getState().togglePedalboardModal();
+    },
+  });
   const wakeLock = useWakeLock();
   usePracticeTracker();
 
@@ -553,6 +584,8 @@ export default function App() {
         wakeLockSupported={wakeLock.supported}
         wakeLockActive={wakeLock.active}
         onToggleWakeLock={() => void wakeLock.toggle()}
+        ampActive={amp.liveInputActive || amp.testRiffActive}
+        midiConnected={midi.connected}
       />
 
       {/* Middle 3-Column Studio Workspace */}
@@ -627,6 +660,8 @@ export default function App() {
       />
 
       {/* Modals */}
+      <PedalboardModal amp={amp} />
+      <MidiControlModal midi={midi} />
       <TunerModal />
       <TranscribeModal
         onPreviewTex={handlePreviewTex}

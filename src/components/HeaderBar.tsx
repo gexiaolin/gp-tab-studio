@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   AudioWaveform,
   BarChart3,
+  Cable,
   Code2,
   Eye,
   FolderOpen,
@@ -16,6 +17,7 @@ import {
   Sun,
   Target,
   Wand2,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -31,6 +33,8 @@ interface HeaderBarProps {
   wakeLockSupported: boolean;
   wakeLockActive: boolean;
   onToggleWakeLock: () => void;
+  ampActive?: boolean;
+  midiConnected?: boolean;
 }
 
 export function HeaderBar({
@@ -39,6 +43,8 @@ export function HeaderBar({
   wakeLockSupported,
   wakeLockActive,
   onToggleWakeLock,
+  ampActive = false,
+  midiConnected = false,
 }: HeaderBarProps) {
   const { locale, t, toggleLocale } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -56,6 +62,8 @@ export function HeaderBar({
   const backingLoaded = useStudioStore((s) => s.backingTrack.loaded);
   const showWaitModePanel = useStudioStore((s) => s.showWaitModePanel);
   const showTunerModal = useStudioStore((s) => s.showTunerModal);
+  const showPedalboardModal = useStudioStore((s) => s.showPedalboardModal);
+  const showMidiModal = useStudioStore((s) => s.showMidiModal);
   const zoom = useStudioStore((s) => s.zoom);
   const layoutMode = useStudioStore((s) => s.layoutMode);
   const notationProfile = useStudioStore((s) => s.notationProfile);
@@ -75,6 +83,8 @@ export function HeaderBar({
   const setShowTunerModal = useStudioStore((s) => s.setShowTunerModal);
   const setShowTranscribeModal = useStudioStore((s) => s.setShowTranscribeModal);
   const setShowStatsModal = useStudioStore((s) => s.setShowStatsModal);
+  const setShowPedalboardModal = useStudioStore((s) => s.setShowPedalboardModal);
+  const setShowMidiModal = useStudioStore((s) => s.setShowMidiModal);
 
   return (
     <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#121621]/95 px-3 backdrop-blur-md">
@@ -133,7 +143,7 @@ export function HeaderBar({
       </div>
 
       {/* Right: Studio Actions */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1 lg:gap-1.5">
         <input
           ref={fileInputRef}
           type="file"
@@ -157,10 +167,47 @@ export function HeaderBar({
               fileInputRef.current?.click();
             }
           }}
-          className="flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-zinc-950 shadow-sm shadow-amber-500/20 transition hover:bg-amber-400"
+          title={t.importTab}
+          className="flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-2.5 text-xs font-semibold text-zinc-950 shadow-sm shadow-amber-500/20 transition hover:bg-amber-400 lg:px-3"
         >
           <FolderOpen className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">{t.importTab}</span>
+          <span className="hidden lg:inline">{t.importTab}</span>
+        </button>
+
+        {/* Guitar Amp & BPM-Synced Pedalboard Button (v1.0) */}
+        <button
+          type="button"
+          onClick={() => setShowPedalboardModal(true)}
+          title={t.pedalboardTooltip}
+          className={`relative flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition xl:px-2.5 ${
+            showPedalboardModal || ampActive
+              ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+              : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
+          }`}
+        >
+          <Zap className="h-3.5 w-3.5 text-amber-400" />
+          <span className="hidden xl:inline">{t.pedalboard}</span>
+          {ampActive && (
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+          )}
+        </button>
+
+        {/* Web MIDI Footswitch & Pedal Controller Button (v1.0) */}
+        <button
+          type="button"
+          onClick={() => setShowMidiModal(true)}
+          title={t.midiControlTooltip}
+          className={`relative flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition xl:px-2.5 ${
+            showMidiModal || midiConnected
+              ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+              : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
+          }`}
+        >
+          <Cable className="h-3.5 w-3.5 text-sky-400" />
+          <span className="hidden xl:inline">{t.midiControl}</span>
+          {midiConnected && (
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+          )}
         </button>
 
         {/* Interactive Wait Mode Button */}
@@ -168,14 +215,14 @@ export function HeaderBar({
           type="button"
           onClick={toggleWaitModePanel}
           title={t.waitModeTooltip}
-          className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+          className={`flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition 2xl:px-2.5 ${
             showWaitModePanel
               ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
               : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
           }`}
         >
           <Target className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="hidden xl:inline">{t.waitMode}</span>
+          <span className="hidden 2xl:inline">{t.waitMode}</span>
         </button>
 
         {/* Backing Track Sync Button */}
@@ -183,14 +230,14 @@ export function HeaderBar({
           type="button"
           onClick={toggleBackingPanel}
           title={t.backingTrackTooltip}
-          className={`relative flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+          className={`relative flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition xl:px-2.5 ${
             showBackingPanel || backingLoaded
               ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
               : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
           }`}
         >
           <AudioWaveform className="h-3.5 w-3.5 text-sky-400" />
-          <span className="hidden lg:inline">{t.backingTrack}</span>
+          <span className="hidden xl:inline">{t.backingTrack}</span>
           {backingLoaded && (
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
           )}
@@ -201,14 +248,14 @@ export function HeaderBar({
           type="button"
           onClick={() => setShowTunerModal(true)}
           title={t.tunerTooltip}
-          className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+          className={`flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition xl:px-2.5 ${
             showTunerModal
               ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
               : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
           }`}
         >
           <Radio className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="hidden lg:inline">{t.tuner}</span>
+          <span className="hidden xl:inline">{t.tuner}</span>
         </button>
 
         {/* Audio/MIDI Transcribe & DP Solver Button */}
@@ -216,7 +263,7 @@ export function HeaderBar({
           type="button"
           onClick={() => setShowTranscribeModal(true)}
           title={t.transcribeTooltip}
-          className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+          className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 text-xs font-medium text-zinc-200 transition hover:bg-white/10 2xl:px-2.5"
         >
           <Wand2 className="h-3.5 w-3.5 text-amber-400" />
           <span className="hidden 2xl:inline">{t.transcribe}</span>
@@ -226,7 +273,7 @@ export function HeaderBar({
           type="button"
           onClick={() => setShowAlphaTexModal(true)}
           title={t.alphaTexTooltip}
-          className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+          className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 text-xs font-medium text-zinc-200 transition hover:bg-white/10 2xl:px-2.5"
         >
           <Code2 className="h-3.5 w-3.5 text-sky-400" />
           <span className="hidden 2xl:inline">AlphaTex</span>
@@ -237,7 +284,7 @@ export function HeaderBar({
           type="button"
           onClick={() => setShowStatsModal(true)}
           title={t.practiceStatsTooltip}
-          className="hidden h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-emerald-300 md:flex"
+          className="hidden h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-emerald-300 lg:flex"
         >
           <BarChart3 className="h-4 w-4 text-emerald-400" />
         </button>
@@ -248,14 +295,14 @@ export function HeaderBar({
             type="button"
             onClick={() => setShowViewMenu((v) => !v)}
             title={t.viewTooltip}
-            className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+            className={`flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition 2xl:px-2.5 ${
               showViewMenu
                 ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
                 : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
             }`}
           >
             <LayoutList className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{t.view}</span>
+            <span className="hidden 2xl:inline">{t.view}</span>
           </button>
 
           {showViewMenu && (
@@ -407,7 +454,7 @@ export function HeaderBar({
             type="button"
             onClick={onToggleWakeLock}
             title={wakeLockActive ? t.wakeLockOn : t.wakeLockOff}
-            className={`hidden h-9 w-9 items-center justify-center rounded-lg border transition md:flex ${
+            className={`hidden h-9 w-9 items-center justify-center rounded-lg border transition xl:flex ${
               wakeLockActive
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                 : 'border-white/10 bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-zinc-100'
@@ -422,14 +469,14 @@ export function HeaderBar({
           type="button"
           onClick={toggleMixer}
           title={showMixer ? t.mixerTooltipClose : t.mixerTooltipOpen}
-          className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+          className={`flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition xl:px-2.5 ${
             showMixer
               ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
               : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">{t.mixer}</span>
+          <span className="hidden xl:inline">{t.mixer}</span>
         </button>
 
         {/* Bilingual Locale Switcher (中文 / EN) */}
@@ -448,7 +495,7 @@ export function HeaderBar({
           type="button"
           onClick={() => setShowShortcutsModal(true)}
           title={t.shortcutsTooltip}
-          className="hidden h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-zinc-400 transition hover:bg-white/10 hover:text-zinc-100 sm:flex"
+          className="hidden h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-zinc-400 transition hover:bg-white/10 hover:text-zinc-100 lg:flex"
         >
           <Keyboard className="h-4 w-4" />
         </button>

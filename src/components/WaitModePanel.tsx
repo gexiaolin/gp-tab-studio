@@ -393,7 +393,7 @@ export function WaitModePanel({
     stopMicrophone,
   ]);
 
-  // Enter key advances beat manually when Wait Mode panel is visible
+  // Enter key & MIDI footswitch custom event advance beat manually when Wait Mode panel is visible
   useEffect(() => {
     if (!showWaitModePanel) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -412,8 +412,17 @@ export function WaitModePanel({
         advanceBeat(true);
       }
     };
+    const onMidiNext = () => {
+      if (!sessionCompletedRef.current) {
+        advanceBeat(true);
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('gp-tab-studio:wait-mode-next', onMidiNext);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('gp-tab-studio:wait-mode-next', onMidiNext);
+    };
   }, [showWaitModePanel, sessionCompleted, advanceBeat]);
 
   if (!showWaitModePanel) return null;

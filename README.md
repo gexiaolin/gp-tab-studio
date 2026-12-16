@@ -15,6 +15,15 @@
 
 ## ✨ 核心亮点 / Highlights
 
+### ⚡ 内置电吉他箱头 & BPM 联动单块效果器链 + Web MIDI 脚踏控制器（v1.0.0 里程碑）
+- **零延迟 Web Audio 电吉他箱头 & 效果器踏板链（快捷键 `P`）**：
+  - 完整 5 单元模块化信号链：**Tube Drive 电子管过载**（720Hz 中频激励软削波）→ **Clean / Crunch / Lead 三通道箱头 + 3 段均衡** → **箱体 IR 卷积模拟**（内置 1×12 Open Twin / 4×12 Vintage Rock / 4×12 Tight Metal，支持**导入自定义 `.wav` 箱体 IR**）→ **BPM 联动立体声 Delay** → **Studio Hall 混响**；
+  - **练琴倍速联动 Delay**：延迟拍速自动锁定为 `当前曲谱 BPM × 练琴倍速`（支持 `1/4`、`1/8D`、`1/8`、`1/16` 附点/细分拍），放慢 75% 练琴时 Delay 同步变慢，无需手动重算毫秒数；
+  - 关闭面板看谱时箱头监听保持后台持续运行，且内置「**试听干声吉他 Riff**」测试源，无需连接声卡也能直接拧旋钮听音色。
+- **Web MIDI 脚踏板 & 蓝牙踩钉映射中心**：
+  - 支持 **M-VAVE Chocolate** 等常见 USB / 蓝牙 MIDI 踩钉控制器（自动热插拔监听 PC / CC / Note 信号 + 140ms 防抖）；
+  - 一键 **MIDI Learn** 自由绑定「播放/暂停、停止回开头、A-B 循环开关、加减速 ±5%、节拍器、等待模式下一拍、箱头开关」等 8 大动作，自动持久化到本地，双手彻底不离指板；自带虚拟模拟踩钉测试与实时信号监视器。
+
 ### 🤖 纯本地 MIDI / Solo 音频扒谱 + Viterbi DP 最优指法 + 点指板编谱 & 练琴热力图（v0.6）
 - **Viterbi 动态规划吉他最优指法求解器**：按左手跨度、开放弦偏好、换弦代价全局求解最符合人体工学的品位与弦号（支持自动 / 开放低把位 / 中把位 / 高把位），并支持一键**重排当前曲谱把位**；
 - **纯本地 MIDI (`.mid`) & Solo 音频转六线谱**：零依赖二进制 SMF MIDI 解析器 + 离线 YIN 音高与起音切分引擎（内置 1 键示例 Solo 音频扒谱演示），直接输出可渲染可播放的 AlphaTex 吉他六线谱；
@@ -63,7 +72,7 @@
 
 - **Frontend**: React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Zustand + Dexie.js (IndexedDB)
 - **Score Rendering & Synth**: [`@coderline/alphatab`](https://alphatab.net/) + `@coderline/alphatab-vite` (MPL-2.0)
-- **Real-time Audio DSP**: Custom Web Audio `AudioWorklet` (Stereo WSOLA Time-Stretcher & Pitch Shifter) + YIN Fundamental Frequency Estimator
+- **Real-time Audio DSP**: Custom Web Audio `AudioWorklet` (Stereo WSOLA Time-Stretcher & Pitch Shifter), Guitar Amp + Cabinet IR Convolver + BPM-Synced Delay Pedalboard, YIN Fundamental Frequency Estimator, and Web MIDI API Controller
 - **Desktop Shell**: Tauri 2 (Rust + `@tauri-apps/plugin-dialog`)
 - **Offline PWA**: `vite-plugin-pwa` (auto-disabled during Tauri desktop bundling)
 
@@ -111,6 +120,7 @@ CI=true npm run tauri:build
 | `T` | 打开 / 关闭智能调音器 (Toggle Tuner) |
 | `B` | 显示 / 隐藏伴奏同步面板 (Toggle Backing Track Panel) |
 | `W` | 显示 / 隐藏互动等待模式 (Toggle Wait Mode) |
+| `P` | 打开 / 关闭电吉他箱头与效果器链 (Toggle Guitar Amp & Pedalboard) |
 
 ---
 

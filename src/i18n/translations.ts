@@ -17,6 +17,10 @@ export const translations = {
     capoHelperTooltip: '变调夹“免大横按”智能助手与和弦指法图',
     practiceStats: '练琴数据',
     practiceStatsTooltip: '每日练琴热力图与速度成长曲线',
+    pedalboard: '箱头',
+    pedalboardTooltip: '电吉他箱头 & 单块效果器踏板链 (P)',
+    midiControl: 'MIDI',
+    midiControlTooltip: 'Web MIDI 脚踏板 / 蓝牙踩钉映射中心',
     view: '视图',
     viewTooltip: '谱面显示设置',
     mixer: '混音器',
@@ -179,6 +183,7 @@ export const translations = {
     shortcutTuner: '打开 / 关闭智能调音器',
     shortcutBacking: '显示 / 隐藏伴奏同步面板',
     shortcutWaitMode: '显示 / 隐藏互动等待模式',
+    shortcutPedalboard: '打开 / 关闭电吉他箱头效果器',
 
     // Backing Track Sync Panel
     backingPanelTitle: '本地伴奏音频同步 (WSOLA)',
@@ -232,6 +237,10 @@ export const translations = {
     capoHelperTooltip: 'Smart Capo Optimizer (Eliminate Barre Chords) & Chord Diagrams',
     practiceStats: 'Stats',
     practiceStatsTooltip: 'Practice Heatmap & Speed Progress Analytics',
+    pedalboard: 'Amp',
+    pedalboardTooltip: 'Guitar Amp Simulator & BPM-Synced Pedalboard (P)',
+    midiControl: 'MIDI',
+    midiControlTooltip: 'Web MIDI Footswitch & Pedal Controller',
     view: 'View',
     viewTooltip: 'Display Settings',
     mixer: 'Mixer',
@@ -394,6 +403,7 @@ export const translations = {
     shortcutTuner: 'Toggle chromatic tuner',
     shortcutBacking: 'Toggle backing track sync panel',
     shortcutWaitMode: 'Toggle interactive Wait Mode',
+    shortcutPedalboard: 'Toggle guitar amp & pedalboard',
 
     // Backing Track Sync Panel
     backingPanelTitle: 'Backing Track Sync (WSOLA)',

@@ -94,6 +94,8 @@ interface StudioState {
   showTranscribeModal: boolean;
   showCapoModal: boolean;
   showStatsModal: boolean;
+  showPedalboardModal: boolean;
+  showMidiModal: boolean;
 
   // Actions
   setLocale: (locale: Locale) => void;
@@ -167,6 +169,9 @@ interface StudioState {
   setShowTranscribeModal: (open: boolean) => void;
   setShowCapoModal: (open: boolean) => void;
   setShowStatsModal: (open: boolean) => void;
+  setShowPedalboardModal: (open: boolean) => void;
+  togglePedalboardModal: () => void;
+  setShowMidiModal: (open: boolean) => void;
 }
 
 const EMPTY_BACKING_TRACK: BackingTrackUiState = {
@@ -258,6 +263,8 @@ export const useStudioStore = create<StudioState>((set) => ({
   showTranscribeModal: false,
   showCapoModal: false,
   showStatsModal: false,
+  showPedalboardModal: false,
+  showMidiModal: false,
 
   setLocale: (locale) => {
     try {
@@ -377,4 +384,8 @@ export const useStudioStore = create<StudioState>((set) => ({
   setShowTranscribeModal: (showTranscribeModal) => set({ showTranscribeModal }),
   setShowCapoModal: (showCapoModal) => set({ showCapoModal }),
   setShowStatsModal: (showStatsModal) => set({ showStatsModal }),
+  setShowPedalboardModal: (showPedalboardModal) => set({ showPedalboardModal }),
+  togglePedalboardModal: () =>
+    set((state) => ({ showPedalboardModal: !state.showPedalboardModal })),
+  setShowMidiModal: (showMidiModal) => set({ showMidiModal }),
 }));

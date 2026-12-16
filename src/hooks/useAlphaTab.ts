@@ -851,9 +851,25 @@ export function useAlphaTab(
         return;
       }
 
+      if (e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        store.togglePedalboardModal();
+        return;
+      }
+
       if (e.key === 'Escape') {
-        if (store.showTunerModal) {
+        if (store.showPedalboardModal) {
+          store.setShowPedalboardModal(false);
+        } else if (store.showMidiModal) {
+          store.setShowMidiModal(false);
+        } else if (store.showTunerModal) {
           store.setShowTunerModal(false);
+        } else if (store.showTranscribeModal) {
+          store.setShowTranscribeModal(false);
+        } else if (store.showCapoModal) {
+          store.setShowCapoModal(false);
+        } else if (store.showStatsModal) {
+          store.setShowStatsModal(false);
         } else if (store.showShortcutsModal) {
           store.setShowShortcutsModal(false);
         } else if (store.hasSelectionRange) {
@@ -864,7 +880,15 @@ export function useAlphaTab(
         return;
       }
 
-      if (store.showTunerModal) return;
+      if (
+        store.showTunerModal ||
+        store.showMidiModal ||
+        store.showTranscribeModal ||
+        store.showCapoModal ||
+        store.showStatsModal
+      ) {
+        return;
+      }
 
       if (e.code === 'Space') {
         e.preventDefault();
