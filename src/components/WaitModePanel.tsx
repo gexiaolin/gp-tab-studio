@@ -20,6 +20,7 @@ import {
   detectPitchYin,
   frequencyToPitchInfo,
   midiToFrequency,
+  warmupPitchWasm,
 } from '@/utils/pitchDetector';
 
 interface WaitModePanelProps {
@@ -215,10 +216,12 @@ export function WaitModePanel({
   }, []);
 
   useEffect(() => {
-    if (!showWaitModePanel) {
-      stopMicrophone();
-      setMicError(null);
+    if (showWaitModePanel) {
+      void warmupPitchWasm();
+      return;
     }
+    stopMicrophone();
+    setMicError(null);
     return () => {
       stopMicrophone();
     };

@@ -23,6 +23,7 @@ const RING_SIZE: usize = 8192;
 const RING_MASK: usize = RING_SIZE - 1;
 const MAX_BLOCK: usize = 512;
 const XFADE_LEN: usize = 256; // ~5.8ms click-free crossfade on hard seek/loop
+const PEAK_BINS: usize = 240;
 
 struct WsolaEngine {
     left: Vec<f32>,
@@ -60,6 +61,10 @@ struct WsolaEngine {
 
     // Smooth play/pause envelope
     fade_gain: f32,
+
+    // Precomputed 240-bin normalized waveform peaks (computed in the same pass as mono cache!)
+    peaks: [f32; PEAK_BINS],
+    peaks_len: usize,
 }
 
 impl WsolaEngine {
@@ -91,6 +96,8 @@ impl WsolaEngine {
             xfade_pos: 0,
             xfade_active: false,
             fade_gain: 0.0,
+            peaks: [0.0; PEAK_BINS],
+            peaks_len: 0,
         }
     }
 
@@ -144,6 +151,38 @@ impl WsolaEngine {
                 m[i] = 0.5 * (l[i] + r[i]);
             }
         }
+
+        // Extract 240 normalized waveform peaks in the same cache-warm commit step
+        if n == 0 {
+            self.peaks_len = 0;
+        } else {
+            let block = (n / PEAK_BINS).max(1);
+            let step = (block / 64).max(1);
+            let mut max_peak = 0.001f32;
+            for b in 0..PEAK_BINS {
+                let start = b * block;
+                let end = (start + block).min(n);
+                let mut local_max = 0.0f32;
+                let mut i = start;
+                while i < end {
+                    let a = l[i].abs().max(r[i].abs());
+                    if a > local_max {
+                        local_max = a;
+                    }
+                    i += step;
+                }
+                self.peaks[b] = local_max;
+                if local_max > max_peak {
+                    max_peak = local_max;
+                }
+            }
+            let inv = 1.0 / max_peak;
+            for b in 0..PEAK_BINS {
+                self.peaks[b] *= inv;
+            }
+            self.peaks_len = PEAK_BINS;
+        }
+
         self.pll_factor = 1.0;
         self.hard_reset_internal(0.0);
     }
@@ -630,6 +669,16 @@ pub extern "C" fn wsola_out_l_ptr() -> *const f32 {
 #[no_mangle]
 pub extern "C" fn wsola_out_r_ptr() -> *const f32 {
     unsafe { WSOLA.out_r.as_ptr() }
+}
+
+#[no_mangle]
+pub extern "C" fn wsola_peaks_ptr() -> *const f32 {
+    unsafe { WSOLA.peaks.as_ptr() }
+}
+
+#[no_mangle]
+pub extern "C" fn wsola_peaks_len() -> u32 {
+    unsafe { WSOLA.peaks_len as u32 }
 }
 
 // ============================================================================
@@ -1519,5 +1568,462 @@ pub extern "C" fn synth_release() {
         SYNTH.plan_buf.shrink_to_fit();
         SYNTH.wav_buf.clear();
         SYNTH.wav_buf.shrink_to_fit();
+    }
+}
+
+// ============================================================================
+// PART 3: FFT-ACCELERATED O(N log N) YIN PITCH DETECTOR & BATCH TRANSCRIBER
+// ============================================================================
+// Computes exact YIN difference function:
+//   d(tau) = sum_{j=0}^{W-1} (x[j] - x[j+tau])^2
+//          = E0 + E(tau) - 2 * IFFT(FFT(x[0..2W]) * conj(FFT(x[0..W] || 0)))[tau]
+// Using Hermitian packing of two real signals into ONE forward complex FFT + ONE IFFT.
+// Zero heap allocations per frame during real-time Tuner / Wait Mode execution!
+
+const MAX_YIN_N: usize = 4096;
+
+struct YinFftEngine {
+    input: Vec<f32>,
+    z_re: Vec<f32>,
+    z_im: Vec<f32>,
+    c_re: Vec<f32>,
+    c_im: Vec<f32>,
+    prefix_sq: Vec<f64>,
+    cmndf: Vec<f32>,
+
+    // Cached twiddle factors for the active FFT size (2048 or 4096)
+    twiddle_n: usize,
+    cos_lut: Vec<f32>,
+    sin_lut: Vec<f32>,
+    bit_rev: Vec<u16>,
+
+    last_freq: f32,
+    last_clarity: f32,
+
+    // Batch audio transcriber buffers (allocated once per audio file, released immediately after)
+    mono_buf: Vec<f32>,
+    out_frames: Vec<f32>, // packed [freq, clarity, rms] per frame
+}
+
+impl YinFftEngine {
+    const fn new() -> Self {
+        Self {
+            input: Vec::new(),
+            z_re: Vec::new(),
+            z_im: Vec::new(),
+            c_re: Vec::new(),
+            c_im: Vec::new(),
+            prefix_sq: Vec::new(),
+            cmndf: Vec::new(),
+            twiddle_n: 0,
+            cos_lut: Vec::new(),
+            sin_lut: Vec::new(),
+            bit_rev: Vec::new(),
+            last_freq: 0.0,
+            last_clarity: 0.0,
+            mono_buf: Vec::new(),
+            out_frames: Vec::new(),
+        }
+    }
+
+    fn ensure_tables(&mut self, n: usize) {
+        if self.z_re.len() < n {
+            self.z_re.resize(n, 0.0);
+            self.z_im.resize(n, 0.0);
+            self.c_re.resize(n, 0.0);
+            self.c_im.resize(n, 0.0);
+            self.prefix_sq.resize(n + 1, 0.0);
+            self.cmndf.resize(n / 2 + 2, 0.0);
+        }
+        if self.twiddle_n == n {
+            return;
+        }
+        let half = n >> 1;
+        self.cos_lut.resize(half, 0.0);
+        self.sin_lut.resize(half, 0.0);
+        self.bit_rev.resize(n, 0);
+        let step = 2.0 * PI / (n as f32);
+        for k in 0..half {
+            let ang = step * (k as f32);
+            self.cos_lut[k] = ang.cos();
+            self.sin_lut[k] = ang.sin();
+        }
+        let bits = n.trailing_zeros();
+        for i in 0..n {
+            let mut r = 0usize;
+            let mut v = i;
+            for _ in 0..bits {
+                r = (r << 1) | (v & 1);
+                v >>= 1;
+            }
+            self.bit_rev[i] = r as u16;
+        }
+        self.twiddle_n = n;
+    }
+
+    /// In-place radix-2 Cooley-Tukey FFT (`inverse == false` -> forward, `true` -> inverse normalized by 1/N).
+    fn fft_inplace(
+        re: &mut [f32],
+        im: &mut [f32],
+        n: usize,
+        inverse: bool,
+        cos_lut: &[f32],
+        sin_lut: &[f32],
+        bit_rev: &[u16],
+    ) {
+        // Bit-reversal permutation
+        for i in 0..n {
+            let j = bit_rev[i] as usize;
+            if i < j {
+                re.swap(i, j);
+                im.swap(i, j);
+            }
+        }
+
+        let mut size = 2usize;
+        while size <= n {
+            let half = size >> 1;
+            let stride = n / size;
+            let mut start = 0usize;
+            while start < n {
+                for j in 0..half {
+                    let tw_idx = j * stride;
+                    let wr = unsafe { *cos_lut.get_unchecked(tw_idx) };
+                    let wi_raw = unsafe { *sin_lut.get_unchecked(tw_idx) };
+                    let wi = if inverse { wi_raw } else { -wi_raw };
+
+                    let i0 = start + j;
+                    let i1 = i0 + half;
+                    unsafe {
+                        let r1 = *re.get_unchecked(i1);
+                        let m1 = *im.get_unchecked(i1);
+                        let tr = wr * r1 - wi * m1;
+                        let ti = wr * m1 + wi * r1;
+                        let r0 = *re.get_unchecked(i0);
+                        let m0 = *im.get_unchecked(i0);
+                        *re.get_unchecked_mut(i0) = r0 + tr;
+                        *im.get_unchecked_mut(i0) = m0 + ti;
+                        *re.get_unchecked_mut(i1) = r0 - tr;
+                        *im.get_unchecked_mut(i1) = m0 - ti;
+                    }
+                }
+                start += size;
+            }
+            size <<= 1;
+        }
+
+        if inverse {
+            let inv_n = 1.0 / (n as f32);
+            #[cfg(target_feature = "simd128")]
+            unsafe {
+                let sv = f32x4_splat(inv_n);
+                let mut i = 0;
+                while i + 4 <= n {
+                    let vr = f32x4_mul(v128_load(re.as_ptr().add(i) as *const v128), sv);
+                    let vi = f32x4_mul(v128_load(im.as_ptr().add(i) as *const v128), sv);
+                    v128_store(re.as_mut_ptr().add(i) as *mut v128, vr);
+                    v128_store(im.as_mut_ptr().add(i) as *mut v128, vi);
+                    i += 4;
+                }
+            }
+            #[cfg(not(target_feature = "simd128"))]
+            {
+                for i in 0..n {
+                    re[i] *= inv_n;
+                    im[i] *= inv_n;
+                }
+            }
+        }
+    }
+
+    /// Runs FFT-accelerated YIN on `x[0..n]` (`n` power of 2 in 512..=4096).
+    /// Returns `(found, freq, clarity, rms)`.
+    fn detect_slice(
+        &mut self,
+        x_ptr: *const f32,
+        n: usize,
+        sample_rate: f32,
+        min_freq: f32,
+        max_freq: f32,
+        threshold: f32,
+        min_rms: f32,
+    ) -> (bool, f32, f32, f32) {
+        if n < 512 || n > MAX_YIN_N || !n.is_power_of_two() {
+            return (false, 0.0, 0.0, 0.0);
+        }
+        self.ensure_tables(n);
+        let half = n >> 1;
+
+        // 1. Prefix sum of squares + RMS noise gate
+        let mut sum_sq = 0.0f64;
+        self.prefix_sq[0] = 0.0;
+        for i in 0..n {
+            let v = unsafe { *x_ptr.add(i) };
+            sum_sq += (v as f64) * (v as f64);
+            self.prefix_sq[i + 1] = sum_sq;
+        }
+        let rms = (sum_sq / (n as f64)).sqrt() as f32;
+        if rms < min_rms {
+            return (false, 0.0, 0.0, rms);
+        }
+
+        let min_tau = ((sample_rate / max_freq.max(20.0)) as usize).max(2);
+        let max_tau = ((sample_rate / min_freq.max(15.0)) as usize).min(half.saturating_sub(2));
+        if max_tau <= min_tau {
+            return (false, 0.0, 0.0, rms);
+        }
+
+        // 2. Pack real signals A = x[0..half] || 0 and B = x[0..n] into Z = A + i*B
+        for i in 0..half {
+            let v = unsafe { *x_ptr.add(i) };
+            self.z_re[i] = v;
+            self.z_im[i] = v;
+        }
+        for i in half..n {
+            let v = unsafe { *x_ptr.add(i) };
+            self.z_re[i] = 0.0;
+            self.z_im[i] = v;
+        }
+
+        Self::fft_inplace(
+            &mut self.z_re[..n],
+            &mut self.z_im[..n],
+            n,
+            false,
+            &self.cos_lut,
+            &self.sin_lut,
+            &self.bit_rev,
+        );
+
+        // 3. Unpack A[k] and B[k] via Hermitian symmetry & compute C[k] = B[k] * conj(A[k])
+        {
+            // k = 0 (DC): A[0] = z_re[0], B[0] = z_im[0]
+            self.c_re[0] = self.z_im[0] * self.z_re[0];
+            self.c_im[0] = 0.0;
+            // k = N/2 (Nyquist)
+            self.c_re[half] = self.z_im[half] * self.z_re[half];
+            self.c_im[half] = 0.0;
+
+            for k in 1..half {
+                let nk = n - k;
+                let zr_k = self.z_re[k];
+                let zi_k = self.z_im[k];
+                let zr_nk = self.z_re[nk];
+                let zi_nk = self.z_im[nk];
+
+                let a_re = 0.5 * (zr_k + zr_nk);
+                let a_im = 0.5 * (zi_k - zi_nk);
+                let b_re = 0.5 * (zi_k + zi_nk);
+                let b_im = 0.5 * (zr_nk - zr_k);
+
+                // C[k] = B[k] * conj(A[k])
+                let cr = b_re * a_re + b_im * a_im;
+                let ci = b_im * a_re - b_re * a_im;
+                self.c_re[k] = cr;
+                self.c_im[k] = ci;
+                // Hermitian conjugate at N - k
+                self.c_re[nk] = cr;
+                self.c_im[nk] = -ci;
+            }
+        }
+
+        // 4. Inverse FFT -> c_re[tau] == sum_{j=0}^{half-1} x[j] * x[j + tau]
+        Self::fft_inplace(
+            &mut self.c_re[..n],
+            &mut self.c_im[..n],
+            n,
+            true,
+            &self.cos_lut,
+            &self.sin_lut,
+            &self.bit_rev,
+        );
+
+        // 5. Difference function d(tau) & Cumulative Mean Normalized Difference d'(tau)
+        let e0 = self.prefix_sq[half];
+        self.cmndf[0] = 1.0;
+        let mut running_sum = 0.0f64;
+        for tau in 1..=(max_tau + 1) {
+            let e_tau = self.prefix_sq[tau + half] - self.prefix_sq[tau];
+            let d = (e0 + e_tau - 2.0 * (self.c_re[tau] as f64)).max(0.0);
+            running_sum += d;
+            if running_sum > 1e-12 {
+                self.cmndf[tau] = ((d * (tau as f64)) / running_sum) as f32;
+            } else {
+                self.cmndf[tau] = 1.0;
+            }
+        }
+
+        // 6. First local minimum below threshold (fallback to global minimum < 0.35)
+        let mut tau_est: isize = -1;
+        let mut t = min_tau;
+        while t <= max_tau {
+            if self.cmndf[t] < threshold {
+                while t + 1 <= max_tau && self.cmndf[t + 1] < self.cmndf[t] {
+                    t += 1;
+                }
+                tau_est = t as isize;
+                break;
+            }
+            t += 1;
+        }
+
+        if tau_est < 0 {
+            let mut min_val = 1.0f32;
+            let mut best_t = min_tau;
+            for k in min_tau..=max_tau {
+                if self.cmndf[k] < min_val {
+                    min_val = self.cmndf[k];
+                    best_t = k;
+                }
+            }
+            if min_val >= 0.35 {
+                return (false, 0.0, 0.0, rms);
+            }
+            tau_est = best_t as isize;
+        }
+
+        let ti = tau_est as usize;
+        // 7. Parabolic interpolation around local minimum
+        let s0 = self.cmndf[ti - 1];
+        let s1 = self.cmndf[ti];
+        let s2 = self.cmndf[ti + 1];
+        let denom = 2.0 * (2.0 * s1 - s2 - s0);
+        let better_tau = if denom.abs() > 1e-9 {
+            (ti as f32) + (s2 - s0) / denom
+        } else {
+            ti as f32
+        };
+
+        if better_tau <= 0.0 {
+            return (false, 0.0, 0.0, rms);
+        }
+        let freq = sample_rate / better_tau;
+        if freq < min_freq || freq > max_freq {
+            return (false, 0.0, 0.0, rms);
+        }
+        let clarity = (1.0 - s1).clamp(0.0, 1.0);
+        (true, freq, clarity, rms)
+    }
+}
+
+static mut YIN: YinFftEngine = YinFftEngine::new();
+
+#[no_mangle]
+pub extern "C" fn yin_input_ptr() -> *mut f32 {
+    unsafe {
+        if YIN.input.len() < MAX_YIN_N {
+            YIN.input.resize(MAX_YIN_N, 0.0);
+        }
+        YIN.input.as_mut_ptr()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn yin_detect(
+    len: u32,
+    sample_rate: f32,
+    min_freq: f32,
+    max_freq: f32,
+    threshold: f32,
+    min_rms: f32,
+) -> i32 {
+    unsafe {
+        let ptr = YIN.input.as_ptr();
+        let (ok, freq, clarity, _rms) = YIN.detect_slice(
+            ptr,
+            len as usize,
+            sample_rate,
+            min_freq,
+            max_freq,
+            threshold,
+            min_rms,
+        );
+        if ok {
+            YIN.last_freq = freq;
+            YIN.last_clarity = clarity;
+            1
+        } else {
+            YIN.last_freq = 0.0;
+            YIN.last_clarity = 0.0;
+            0
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn yin_result_freq() -> f32 {
+    unsafe { YIN.last_freq }
+}
+
+#[no_mangle]
+pub extern "C" fn yin_result_clarity() -> f32 {
+    unsafe { YIN.last_clarity }
+}
+
+#[no_mangle]
+pub extern "C" fn transcribe_alloc_mono(len: u32) -> *mut f32 {
+    unsafe {
+        YIN.mono_buf.resize(len as usize, 0.0);
+        YIN.mono_buf.as_mut_ptr()
+    }
+}
+
+/// Runs batch FFT-YIN across an entire mono audio track in ONE WASM call.
+/// Writes packed `[freq, clarity, rms]` (3 floats) per frame into `transcribe_out_ptr()`.
+/// Returns total number of frames processed.
+#[no_mangle]
+pub extern "C" fn transcribe_batch_yin(
+    len: u32,
+    sample_rate: f32,
+    win_size: u32,
+    hop_size: u32,
+    min_freq: f32,
+    max_freq: f32,
+    threshold: f32,
+    min_rms: f32,
+) -> u32 {
+    let n = len as usize;
+    let win = (win_size as usize).clamp(512, MAX_YIN_N);
+    let hop = (hop_size as usize).max(128);
+    if n < win || !win.is_power_of_two() {
+        return 0;
+    }
+
+    let num_frames = (n - win) / hop + 1;
+    unsafe {
+        YIN.out_frames.resize(num_frames * 3, 0.0);
+        let mono_ptr = YIN.mono_buf.as_ptr();
+        for f in 0..num_frames {
+            let start = f * hop;
+            let (ok, freq, clarity, rms) = YIN.detect_slice(
+                mono_ptr.add(start),
+                win,
+                sample_rate,
+                min_freq,
+                max_freq,
+                threshold,
+                min_rms,
+            );
+            let o = f * 3;
+            YIN.out_frames[o] = if ok { freq } else { 0.0 };
+            YIN.out_frames[o + 1] = if ok { clarity } else { 0.0 };
+            YIN.out_frames[o + 2] = rms;
+        }
+    }
+    num_frames as u32
+}
+
+#[no_mangle]
+pub extern "C" fn transcribe_out_ptr() -> *const f32 {
+    unsafe { YIN.out_frames.as_ptr() }
+}
+
+#[no_mangle]
+pub extern "C" fn transcribe_release() {
+    unsafe {
+        YIN.mono_buf.clear();
+        YIN.mono_buf.shrink_to_fit();
+        YIN.out_frames.clear();
+        YIN.out_frames.shrink_to_fit();
     }
 }

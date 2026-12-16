@@ -1,6 +1,6 @@
 [package]
 name = "gp-dsp-wasm"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 description = "SIMD128 Rust WebAssembly DSP engine for GP Tab Studio (WSOLA time-stretching, PLL clock sync, and score-aware smart accompaniment synthesis)"
 license = "MIT"

@@ -72,7 +72,7 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
 
   const runDpSolveAndFormat = (
     events: RawNoteEvent[],
-    meta: { title: string; subtitle: string; bpm: number; beatsPerBar?: number }
+    meta: { title: string; subtitle: string; bpm: number; beatsPerBar?: number; engineLabel?: string }
   ) => {
     const solved = solveOptimalGuitarFingering(events, {
       tuning: selectedTuning,
@@ -87,10 +87,11 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
     });
     setResultTitle(meta.title);
     setResultTex(tex);
+    const engineSuffix = meta.engineLabel ? ` · ${meta.engineLabel}` : '';
     setResultSummary(
       isZh
-        ? `识别并优化了 ${solved.length} 个音符事件 · ${meta.bpm} BPM · Viterbi DP 最优指法求解完成`
-        : `Transcribed & solved ${solved.length} note events · ${meta.bpm} BPM via Viterbi DP`
+        ? `识别并优化了 ${solved.length} 个音符事件 · ${meta.bpm} BPM · Viterbi DP 最优指法求解完成${engineSuffix}`
+        : `Transcribed & solved ${solved.length} note events · ${meta.bpm} BPM via Viterbi DP${engineSuffix}`
     );
   };
 
@@ -111,8 +112,9 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
       const baseTitle = stripFileExtension(fileName);
       runDpSolveAndFormat(res.events, {
         title: `${baseTitle} (Tab)`,
-        subtitle: 'Audio-to-Tab (YIN + Viterbi DP)',
+        subtitle: 'Audio-to-Tab (FFT-YIN + Viterbi DP)',
         bpm,
+        engineLabel: res.engine === 'rust-wasm' ? '⚡ Rust WASM FFT-YIN' : undefined,
       });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '音频解析失败');

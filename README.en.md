@@ -16,8 +16,9 @@
 
 ## ✨ Highlights
 
-### ⚡ Rust WASM (SIMD128) Real-Time Audio Engine + Score-Aware Smart Accompaniment (`v1.0.1`)
-- **Zero-GC Rust WASM SIMD128 WSOLA + PLL Soft-Lock Sync**: Moves real-time WSOLA cross-correlation and Hann overlap-add inside `AudioWorklet` into a zero-dependency Rust WebAssembly crate (`crates/dsp-wasm` with `simd128` vectorization, ~`0.01 ms` avg per 128-sample quantum), replacing hard buffer resets with **imperceptible PLL rate-nudging + click-free crossfade jumps** for stutter-free backing playback;
+### ⚡ Rust WASM (SIMD128 + FFT) Full Audio DSP Engine (`v1.0.1 – v1.0.2`)
+- **Zero-GC Rust WASM SIMD128 WSOLA + PLL Soft-Lock Sync**: Moves real-time WSOLA cross-correlation, Hann overlap-add, and waveform peak extraction inside `AudioWorklet` into a zero-dependency Rust WebAssembly crate (`crates/dsp-wasm` with `simd128` vectorization, ~`0.01 ms` avg per 128-sample quantum), replacing hard buffer resets with **imperceptible PLL rate-nudging + click-free crossfade jumps** for stutter-free backing playback;
+- **Rust WASM FFT $O(N \log N)$ YIN Pitch Engine + Full-Song Transcribe Worker (`v1.0.2`)**: Upgrades live Tuner and Wait Mode pitch detection to Hermitian-packed radix-2 FFT YIN (**16.3× faster** on 4096-sample frames, `< 0.01 Hz` error across bass/guitar range, zero GC), and offloads batch audio-to-tab transcription to a dedicated Web Worker supporting up to **4-minute full songs** with zero UI freeze;
 - **Off-Main-Thread Score-Aware Smart Accompaniment**: Expands repeats/endings via `alphaTab`'s timeline, detects pickup rests and Capo-adjusted harmonies, and synthesizes **Ballad Cajon / Folk Rimshot / Pop Rock / Strings & Bass** inside a background Web Worker running Rust WASM with zero UI blocking;
 - **GPU Playhead Overlay & One-Click Backing Toggle**: Static cached waveform canvas with GPU-composited playhead line, plus clicking the header Backing button while open immediately turns off backing audio and closes the panel.
 

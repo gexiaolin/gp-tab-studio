@@ -11,6 +11,7 @@ import {
   frequencyToPitchInfo,
   midiToFrequency,
   playPluckedReferenceTone,
+  warmupPitchWasm,
 } from '@/utils/pitchDetector';
 
 const A4_OPTIONS = [432, 440, 442, 444];
@@ -83,13 +84,15 @@ export function TunerModal() {
     setSmoothedCents(0);
   }, []);
 
-  // Always stop microphone when modal closes or unmounts
+  // Always stop microphone when modal closes or unmounts; warm up Rust WASM FFT-YIN when opened
   useEffect(() => {
-    if (!open) {
-      stopMicrophone();
-      setMicError(null);
-      setLastRefPlayed(null);
+    if (open) {
+      void warmupPitchWasm();
+      return;
     }
+    stopMicrophone();
+    setMicError(null);
+    setLastRefPlayed(null);
     return () => {
       stopMicrophone();
     };

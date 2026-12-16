@@ -63,7 +63,10 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
           break;
         }
         case 'load': {
-          this.loadAudio(msg.left, msg.right, msg.sampleRate || sampleRate);
+          const peaks = this.loadAudio(msg.left, msg.right, msg.sampleRate || sampleRate);
+          if (typeof msg.loadId === 'number') {
+            this.port.postMessage({ type: 'loaded', loadId: msg.loadId, peaks });
+          }
           break;
         }
         case 'unload': {
@@ -202,13 +205,23 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
       new Float32Array(buf, rightPtr, len).set(right || left);
       ex.wsola_commit_audio();
       ex.wsola_set_params(this.tempoRate, this.pitchRatio);
+
+      // Read 240 normalized waveform peaks precomputed inside Rust WASM
+      let peaks = [];
+      if (typeof ex.wsola_peaks_ptr === 'function' && typeof ex.wsola_peaks_len === 'function') {
+        const pLen = ex.wsola_peaks_len();
+        const pPtr = ex.wsola_peaks_ptr();
+        const view = new Float32Array(ex.memory.buffer, pPtr, pLen);
+        peaks = Array.from(view, (v) => Number(v.toFixed(3)));
+      }
+
       this.wasmMemBuf = null;
       this.refreshWasmViews();
       // Release JS copies so we don't double-hold PCM memory
       this.left = null;
       this.right = null;
       this.mono = null;
-      return;
+      return peaks;
     }
 
     this.left = left;
@@ -218,6 +231,26 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
       this.mono[i] = 0.5 * (this.left[i] + this.right[i]);
     }
     this.resetJsBuffers(0);
+
+    // Off-main-thread peak extraction fallback in JS mode
+    if (len === 0) return [];
+    const bins = 240;
+    const block = Math.max(1, Math.floor(len / bins));
+    const step = Math.max(1, Math.floor(block / 64));
+    const raw = new Float32Array(bins);
+    let maxP = 0.001;
+    for (let b = 0; b < bins; b++) {
+      const s = b * block;
+      const e = Math.min(len, s + block);
+      let lm = 0;
+      for (let i = s; i < e; i += step) {
+        const a = Math.max(Math.abs(this.left[i]), Math.abs(this.right[i]));
+        if (a > lm) lm = a;
+      }
+      raw[b] = lm;
+      if (lm > maxP) maxP = lm;
+    }
+    return Array.from(raw, (v) => Number((v / maxP).toFixed(3)));
   }
 
   resetJsBuffers(samplePos) {

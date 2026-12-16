@@ -12,31 +12,6 @@ export interface DecodedBackingMeta {
   dspEngine: DspEngineKind;
 }
 
-const PEAK_BINS = 240;
-
-function extractPeaks(left: Float32Array, right: Float32Array): number[] {
-  const len = left.length;
-  if (len === 0) return [];
-  const blockSize = Math.max(1, Math.floor(len / PEAK_BINS));
-  const peaks: number[] = [];
-  let maxPeak = 0.001;
-
-  for (let b = 0; b < PEAK_BINS; b += 1) {
-    const start = b * blockSize;
-    const end = Math.min(len, start + blockSize);
-    let localMax = 0;
-    const step = Math.max(1, Math.floor((end - start) / 64));
-    for (let i = start; i < end; i += step) {
-      const amp = Math.max(Math.abs(left[i]), Math.abs(right[i]));
-      if (amp > localMax) localMax = amp;
-    }
-    peaks.push(localMax);
-    if (localMax > maxPeak) maxPeak = localMax;
-  }
-
-  return peaks.map((p) => Number((p / maxPeak).toFixed(3)));
-}
-
 /**
  * Manages a dedicated Web Audio WSOLA AudioWorkletNode for synchronized
  * backing track playback with pitch-preserving time-stretching and
@@ -49,6 +24,8 @@ export class BackingTrackEngine {
   private workletReady = false;
   private workletBlobUrl: string | null = null;
   private dspEngine: DspEngineKind = 'js';
+  private loadSeq = 0;
+  private pendingLoadResolvers = new Map<number, (peaks: number[]) => void>();
 
   private sampleRate = 44100;
   private durationMs = 0;
@@ -95,15 +72,35 @@ export class BackingTrackEngine {
       // Instantiate Rust SIMD128 WASM inside AudioWorklet before loading audio
       const wasmBytes = await fetchDspWasmBytes();
       await new Promise<void>((resolve) => {
+        let readyResolved = false;
+        const finishReady = () => {
+          if (!readyResolved) {
+            readyResolved = true;
+            resolve();
+          }
+        };
         const timeout = window.setTimeout(() => {
           this.dspEngine = 'js';
-          resolve();
+          finishReady();
         }, 2000);
-        node.port.onmessage = (evt: MessageEvent<{ type?: string; engine?: DspEngineKind }>) => {
+        node.port.onmessage = (
+          evt: MessageEvent<{
+            type?: string;
+            engine?: DspEngineKind;
+            loadId?: number;
+            peaks?: number[];
+          }>
+        ) => {
           if (evt.data?.type === 'wasm-ready') {
             window.clearTimeout(timeout);
             this.dspEngine = evt.data.engine === 'rust-wasm' ? 'rust-wasm' : 'js';
-            resolve();
+            finishReady();
+          } else if (evt.data?.type === 'loaded' && typeof evt.data.loadId === 'number') {
+            const resolver = this.pendingLoadResolvers.get(evt.data.loadId);
+            if (resolver) {
+              this.pendingLoadResolvers.delete(evt.data.loadId);
+              resolver(evt.data.peaks ?? []);
+            }
           }
         };
         if (wasmBytes) {
@@ -130,14 +127,28 @@ export class BackingTrackEngine {
         ? new Float32Array(decoded.getChannelData(1))
         : new Float32Array(left);
 
-    const peaks = extractPeaks(left, right);
     this.sampleRate = decoded.sampleRate;
     this.durationMs = decoded.duration * 1000;
     this.loaded = true;
 
+    const loadId = ++this.loadSeq;
+    const peaksPromise = new Promise<number[]>((resolve) => {
+      const fallbackTimer = window.setTimeout(() => {
+        if (this.pendingLoadResolvers.has(loadId)) {
+          this.pendingLoadResolvers.delete(loadId);
+          resolve([]);
+        }
+      }, 4000);
+      this.pendingLoadResolvers.set(loadId, (p) => {
+        window.clearTimeout(fallbackTimer);
+        resolve(p);
+      });
+    });
+
     this.workletNode?.port.postMessage(
       {
         type: 'load',
+        loadId,
         left,
         right,
         sampleRate: decoded.sampleRate,
@@ -145,6 +156,7 @@ export class BackingTrackEngine {
       [left.buffer, right.buffer]
     );
 
+    const peaks = await peaksPromise;
     this.pushParams();
 
     return {

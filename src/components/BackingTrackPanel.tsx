@@ -210,7 +210,7 @@ export function BackingTrackPanel({
               {backing.dspEngine === 'rust-wasm' && (
                 <span
                   title="Rust WebAssembly SIMD128 AudioWorklet + PLL Soft-Sync"
-                  className="hidden items-center gap-1 rounded-full border border-orange-500/40 bg-orange-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-orange-300 lg:inline-flex"
+                  className="hidden items-center gap-1 rounded-full border border-orange-500/40 bg-orange-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-orange-300 sm:inline-flex"
                 >
                   ⚡ Rust WASM
                 </span>
