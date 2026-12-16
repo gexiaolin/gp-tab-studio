@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Guitar, X } from 'lucide-react';
+import { useI18n } from '@/i18n/useI18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import { STANDARD_GUITAR_TUNING, midiToNoteName } from '@/utils/music';
 
@@ -8,6 +9,7 @@ const SINGLE_DOT_FRETS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
 const DOUBLE_DOT_FRETS = new Set([12]);
 
 export function FretboardVisualizer() {
+  const { t } = useI18n();
   const showFretboard = useStudioStore((s) => s.showFretboard);
   const toggleFretboard = useStudioStore((s) => s.toggleFretboard);
   const tracks = useStudioStore((s) => s.tracks);
@@ -16,12 +18,12 @@ export function FretboardVisualizer() {
   const activeNotes = useStudioStore((s) => s.activeNotes);
 
   const stringedTracks = useMemo(
-    () => tracks.filter((t) => !t.isPercussion && t.stringCount > 0),
+    () => tracks.filter((tr) => !tr.isPercussion && tr.stringCount > 0),
     [tracks]
   );
 
   const currentTrack = useMemo(() => {
-    const found = stringedTracks.find((t) => t.index === fretboardTrackIndex);
+    const found = stringedTracks.find((tr) => tr.index === fretboardTrackIndex);
     return found ?? stringedTracks[0] ?? null;
   }, [stringedTracks, fretboardTrackIndex]);
 
@@ -34,7 +36,6 @@ export function FretboardVisualizer() {
 
   const capo = currentTrack?.capo ?? 0;
 
-  // Map active notes for the focused track by `${stringNumber}-${fret}`
   const activeNoteMap = useMemo(() => {
     const map = new Map<string, { fret: number; midiValue: number; isDead?: boolean }>();
     const targetTrackIdx = currentTrack?.index;
@@ -73,19 +74,20 @@ export function FretboardVisualizer() {
         <div className="flex items-center gap-2.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-amber-400">
             <Guitar className="h-3.5 w-3.5" />
-            <span>实时指板</span>
+            <span>{t.liveFretboard}</span>
           </div>
 
           {stringedTracks.length > 1 ? (
             <select
-              aria-label="选择指板跟随音轨"
+              aria-label={t.selectFretboardTrack}
               value={currentTrack?.index ?? 0}
               onChange={(e) => setFretboardTrackIndex(Number(e.target.value))}
               className="rounded-md border border-white/10 bg-[#191f2e] px-2 py-0.5 text-xs text-zinc-200 outline-none focus:border-amber-500/60"
             >
-              {stringedTracks.map((t) => (
-                <option key={t.index} value={t.index}>
-                  {t.name} ({t.stringCount}弦)
+              {stringedTracks.map((tr) => (
+                <option key={tr.index} value={tr.index}>
+                  {tr.name} ({tr.stringCount}
+                  {t.stringsUnit})
                 </option>
               ))}
             </select>
@@ -115,7 +117,7 @@ export function FretboardVisualizer() {
         <button
           type="button"
           onClick={toggleFretboard}
-          title="收起指板"
+          title={t.closeFretboard}
           className="rounded p-1 text-zinc-400 transition hover:bg-white/10 hover:text-zinc-200"
         >
           <X className="h-3.5 w-3.5" />
@@ -127,7 +129,7 @@ export function FretboardVisualizer() {
         <div className="min-w-[820px]">
           {/* Fret Numbers Header */}
           <div className="mb-1 grid grid-cols-[44px_repeat(22,minmax(32px,1fr))] text-center font-mono text-[10px] text-zinc-500">
-            <span className="text-zinc-400">空弦</span>
+            <span className="text-zinc-400">{t.openString}</span>
             {frets.slice(1).map((fret) => (
               <span
                 key={fret}
@@ -162,7 +164,7 @@ export function FretboardVisualizer() {
               ))}
             </div>
 
-            {/* Strings Rows (Top = 1st highest string, matching TAB notation) */}
+            {/* Strings Rows */}
             <div className="relative flex flex-col">
               {tuning.map((openMidi, idx) => {
                 const stringNumber = idx + 1;
@@ -174,7 +176,6 @@ export function FretboardVisualizer() {
                     key={`${stringNumber}-${openMidi}`}
                     className="relative grid h-6 grid-cols-[44px_repeat(22,minmax(32px,1fr))] items-center"
                   >
-                    {/* Continuous Guitar String Wire */}
                     <div
                       className="pointer-events-none absolute right-0 left-[44px] z-0"
                       style={{
@@ -187,7 +188,7 @@ export function FretboardVisualizer() {
                       }}
                     />
 
-                    {/* Nut / Open String Cell (Fret 0) */}
+                    {/* Nut / Open String Cell */}
                     {(() => {
                       const active = activeNoteMap.get(`${stringNumber}-0`);
                       return (
@@ -220,7 +221,7 @@ export function FretboardVisualizer() {
                         >
                           {active && (
                             <span
-                              title={`${stringNumber}弦 ${fret}品 (${midiToNoteName(noteMidi, true)})`}
+                              title={`S${stringNumber} F${fret} (${midiToNoteName(noteMidi, true)})`}
                               className="flex h-5 min-w-[22px] items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 px-1 font-mono text-[11px] font-bold text-zinc-950 shadow-[0_0_12px_rgba(245,158,11,0.85)] transition-transform duration-75"
                             >
                               {active.isDead ? 'X' : fret}

@@ -1,15 +1,28 @@
 import Dexie, { type Table } from 'dexie';
-import type { StoredSoundFont, StoredTab } from '@/types/tab';
+import type {
+  PracticeBookmark,
+  StoredSoundFont,
+  StoredTab,
+  TabPreferences,
+} from '@/types/tab';
 
 class GpTabStudioDatabase extends Dexie {
   tabs!: Table<StoredTab, string>;
   soundfonts!: Table<StoredSoundFont, string>;
+  bookmarks!: Table<PracticeBookmark, string>;
+  tabPrefs!: Table<TabPreferences, string>;
 
   constructor() {
     super('gp-tab-studio-db');
     this.version(1).stores({
       tabs: 'id, title, artist, format, favorite, createdAt, lastOpenedAt',
       soundfonts: 'id, name, createdAt',
+    });
+    this.version(2).stores({
+      tabs: 'id, title, artist, format, favorite, createdAt, lastOpenedAt',
+      soundfonts: 'id, name, createdAt',
+      bookmarks: 'id, tabId, createdAt',
+      tabPrefs: 'tabId, updatedAt',
     });
   }
 }
@@ -25,7 +38,11 @@ export async function listLocalTabs(): Promise<StoredTab[]> {
 }
 
 export async function deleteLocalTab(id: string): Promise<void> {
-  await db.tabs.delete(id);
+  await db.transaction('rw', db.tabs, db.bookmarks, db.tabPrefs, async () => {
+    await db.tabs.delete(id);
+    await db.bookmarks.where('tabId').equals(id).delete();
+    await db.tabPrefs.delete(id);
+  });
 }
 
 export async function toggleTabFavorite(id: string): Promise<boolean> {
@@ -58,4 +75,25 @@ export async function listCustomSoundFonts(): Promise<StoredSoundFont[]> {
 
 export async function deleteCustomSoundFont(id: string): Promise<void> {
   await db.soundfonts.delete(id);
+}
+
+export async function listBookmarksForTab(tabId: string): Promise<PracticeBookmark[]> {
+  const rows = await db.bookmarks.where('tabId').equals(tabId).toArray();
+  return rows.sort((a, b) => a.startBar - b.startBar || a.createdAt - b.createdAt);
+}
+
+export async function savePracticeBookmark(bookmark: PracticeBookmark): Promise<void> {
+  await db.bookmarks.put(bookmark);
+}
+
+export async function deletePracticeBookmark(id: string): Promise<void> {
+  await db.bookmarks.delete(id);
+}
+
+export async function getTabPreferences(tabId: string): Promise<TabPreferences | undefined> {
+  return db.tabPrefs.get(tabId);
+}
+
+export async function saveTabPreferences(prefs: TabPreferences): Promise<void> {
+  await db.tabPrefs.put(prefs);
 }

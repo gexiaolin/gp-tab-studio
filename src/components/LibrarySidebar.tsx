@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEMO_SCORES } from '@/data/demoScores';
+import { useI18n } from '@/i18n/useI18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { StoredTab } from '@/types/tab';
 import { ACCEPTED_TAB_EXTENSIONS, formatFileSize } from '@/utils/music';
@@ -47,6 +48,7 @@ export function LibrarySidebar({
   onToggleFavorite,
   onDeleteTab,
 }: LibrarySidebarProps) {
+  const { t } = useI18n();
   const showLibrary = useStudioStore((s) => s.showLibrary);
   const toggleLibrary = useStudioStore((s) => s.toggleLibrary);
   const localTabs = useStudioStore((s) => s.localTabs);
@@ -148,10 +150,8 @@ export function LibrarySidebar({
             }`}
           >
             <Upload className="mx-auto mb-1.5 h-5 w-5 text-amber-400 transition group-hover:-translate-y-0.5" />
-            <div className="text-xs font-semibold text-zinc-200">拖拽或点击导入本地曲谱</div>
-            <div className="mt-1 text-[11px] text-zinc-400">
-              支持 .gp / .gp5 / .gpx / .gp3 / .gp4 / .tex / .xml
-            </div>
+            <div className="text-xs font-semibold text-zinc-200">{t.dropZoneTitle}</div>
+            <div className="mt-1 text-[11px] text-zinc-400">{t.dropZoneSub}</div>
           </div>
 
           {desktopMode && (
@@ -161,7 +161,7 @@ export function LibrarySidebar({
               className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
             >
               <FolderSearch className="h-3.5 w-3.5" />
-              {desktopFolderPath ? '切换本地曲谱目录' : '关联本地曲谱文件夹'}
+              {desktopFolderPath ? t.switchFolder : t.linkFolder}
             </button>
           )}
         </div>
@@ -174,14 +174,14 @@ export function LibrarySidebar({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索本地谱夹..."
+              placeholder={t.searchPlaceholder}
               className="h-8 w-full rounded-lg border border-white/10 bg-[#171c29] pr-2.5 pl-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-amber-500/60"
             />
           </div>
           <button
             type="button"
             onClick={() => setOnlyFavorites((v) => !v)}
-            title="仅看收藏"
+            title={t.onlyFavorites}
             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ${
               onlyFavorites
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
@@ -210,7 +210,7 @@ export function LibrarySidebar({
                   <button
                     type="button"
                     onClick={() => void onRefreshDesktopFolder()}
-                    title="重新扫描文件夹"
+                    title={t.rescanFolder}
                     className="rounded p-1 text-zinc-400 transition hover:bg-white/10 hover:text-zinc-100"
                   >
                     <RefreshCw className={`h-3 w-3 ${isScanningFolder ? 'animate-spin' : ''}`} />
@@ -218,7 +218,7 @@ export function LibrarySidebar({
                   <button
                     type="button"
                     onClick={onClearDesktopFolder}
-                    title="解除目录关联"
+                    title={t.unlinkFolder}
                     className="rounded p-1 text-zinc-400 transition hover:bg-white/10 hover:text-zinc-100"
                   >
                     <X className="h-3 w-3" />
@@ -228,7 +228,7 @@ export function LibrarySidebar({
 
               {filteredDesktopFiles.length === 0 ? (
                 <div className="rounded-lg border border-white/5 bg-white/[0.02] px-3 py-3 text-center text-[11px] text-zinc-500">
-                  {isScanningFolder ? '正在扫描目录...' : '该目录下未找到支持的曲谱文件。'}
+                  {isScanningFolder ? t.scanningFolder : t.noTabsInFolder}
                 </div>
               ) : (
                 <ul className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
@@ -279,15 +279,13 @@ export function LibrarySidebar({
           <div>
             <div className="mb-1.5 flex items-center justify-between px-1">
               <span className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
-                我的本地谱夹 ({filteredLocalTabs.length})
+                {t.myLocalLibrary} ({filteredLocalTabs.length})
               </span>
             </div>
 
             {filteredLocalTabs.length === 0 ? (
               <div className="rounded-lg border border-white/5 bg-white/[0.02] px-3 py-4 text-center text-xs text-zinc-500">
-                {localTabs.length === 0
-                  ? '暂无导入曲谱，导入后自动缓存在本地，重启不丢失。'
-                  : '没有匹配的本地曲谱。'}
+                {localTabs.length === 0 ? t.emptyLocalLibrary : t.noMatchingTabs}
               </div>
             ) : (
               <ul className="space-y-1">
@@ -333,7 +331,7 @@ export function LibrarySidebar({
                               e.stopPropagation();
                               void onToggleFavorite(tab.id);
                             }}
-                            title={tab.favorite ? '取消收藏' : '收藏'}
+                            title={tab.favorite ? t.favoriteRemove : t.favoriteAdd}
                             className={`rounded p-1 transition ${
                               tab.favorite
                                 ? 'text-amber-400'
@@ -350,7 +348,7 @@ export function LibrarySidebar({
                               e.stopPropagation();
                               void onDeleteTab(tab.id);
                             }}
-                            title="从本地谱夹移除"
+                            title={t.removeFromLibrary}
                             className="rounded p-1 text-zinc-600 opacity-0 transition group-hover:opacity-100 hover:bg-rose-500/15 hover:text-rose-400"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -370,7 +368,7 @@ export function LibrarySidebar({
               <div className="mb-1.5 flex items-center justify-between px-1">
                 <span className="flex items-center gap-1 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
                   <Sparkles className="h-3 w-3 text-amber-400" />
-                  内置原创示例谱 (CC0)
+                  {t.builtInDemos}
                 </span>
               </div>
 
@@ -427,9 +425,9 @@ export function LibrarySidebar({
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
             <span>
               <strong className="text-zinc-300">
-                {desktopMode ? '原生离线桌面版' : '纯本地解析'}
+                {desktopMode ? t.privacyDesktopTitle : t.privacyWebTitle}
               </strong>
-              ：{desktopMode ? '支持直接双击关联 .gp/.gp5/.gpx 文件并离线本地管理曲谱目录。' : '导入的曲谱仅保存在您的浏览器本地，不上传任何服务器。'}
+              ：{desktopMode ? t.privacyDesktopDesc : t.privacyWebDesc}
             </span>
           </div>
         </div>

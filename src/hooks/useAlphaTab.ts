@@ -9,8 +9,21 @@ import {
   synth,
 } from '@coderline/alphatab';
 import { useStudioStore } from '@/store/useStudioStore';
-import { touchTabOpened } from '@/db/libraryDb';
-import type { ActiveNote, ScorePaperTheme, StoredTab, TrackItem } from '@/types/tab';
+import {
+  getTabPreferences,
+  listBookmarksForTab,
+  saveTabPreferences,
+  touchTabOpened,
+} from '@/db/libraryDb';
+import type {
+  ActiveNote,
+  ScorePaperTheme,
+  SectionMarker,
+  StoredTab,
+  TabPreferences,
+  TrackItem,
+  TrackPref,
+} from '@/types/tab';
 
 function applyPaperThemeColors(api: AlphaTabApi, theme: ScorePaperTheme) {
   const res = api.settings.display.resources;
@@ -51,11 +64,63 @@ function getFontDirectory(): string {
   return `${base.endsWith('/') ? base : `${base}/`}font/`;
 }
 
+function extractSections(score: model.Score): SectionMarker[] {
+  const masterBars = score.masterBars;
+  if (!masterBars || masterBars.length === 0) return [];
+
+  const raw: {
+    marker: string;
+    text: string;
+    barIndex: number;
+    startTick: number;
+  }[] = [];
+
+  for (const mb of masterBars) {
+    if (mb.isSectionStart && mb.section) {
+      const marker = mb.section.marker?.trim() || '';
+      const text = mb.section.text?.trim() || '';
+      if (marker || text) {
+        raw.push({
+          marker,
+          text: text || marker,
+          barIndex: mb.index,
+          startTick: mb.start,
+        });
+      }
+    }
+  }
+
+  if (raw.length === 0) return [];
+
+  const lastBar = masterBars[masterBars.length - 1];
+  const scoreEndTick = lastBar.start + lastBar.calculateDuration();
+
+  return raw.map((item, idx) => {
+    const next = raw[idx + 1];
+    const endBar = next ? next.barIndex : masterBars.length;
+    const endTick = next ? next.startTick : scoreEndTick;
+    return {
+      index: idx,
+      marker: item.marker,
+      text: item.text,
+      startBar: item.barIndex + 1,
+      endBar: Math.max(item.barIndex + 1, endBar),
+      startTick: item.startTick,
+      endTick: Math.max(item.startTick + 1, endTick),
+    };
+  });
+}
+
 export interface AlphaTabController {
   playPause: () => void;
   stop: () => void;
   seekToTime: (timeMs: number) => void;
   seekToTick: (tick: number) => void;
+  setPlaybackRange: (
+    startTick: number,
+    endTick: number,
+    options?: { enableLoop?: boolean; speed?: number }
+  ) => void;
   clearSelectionRange: () => void;
   toggleTrackSelection: (trackIndex: number) => void;
   selectSingleTrack: (trackIndex: number) => void;
@@ -71,12 +136,17 @@ export interface AlphaTabController {
 
 export function useAlphaTab(
   containerRef: React.RefObject<HTMLDivElement | null>,
-  scrollElementRef: React.RefObject<HTMLDivElement | null>
+  scrollElementRef: React.RefObject<HTMLDivElement | null>,
+  options?: { onPrefsRestored?: (speedPercent: number) => void }
 ): AlphaTabController {
   const apiRef = useRef<AlphaTabApi | null>(null);
   const loadedTabKeyRef = useRef<string>('');
+  const restoringPrefsRef = useRef<boolean>(false);
+  const onPrefsRestoredRef = useRef(options?.onPrefsRestored);
+  onPrefsRestoredRef.current = options?.onPrefsRestored;
 
   const activeTab = useStudioStore((s) => s.activeTab);
+  const scoreLoaded = useStudioStore((s) => s.scoreLoaded);
   const playbackSpeed = useStudioStore((s) => s.playbackSpeed);
   const masterVolume = useStudioStore((s) => s.masterVolume);
   const metronomeVolume = useStudioStore((s) => s.metronomeVolume);
@@ -86,6 +156,7 @@ export function useAlphaTab(
   const layoutMode = useStudioStore((s) => s.layoutMode);
   const notationProfile = useStudioStore((s) => s.notationProfile);
   const paperTheme = useStudioStore((s) => s.paperTheme);
+  const tracks = useStudioStore((s) => s.tracks);
 
   const loadTabIntoApi = useCallback((api: AlphaTabApi, tab: StoredTab) => {
     try {
@@ -144,7 +215,8 @@ export function useAlphaTab(
 
     api.scoreLoaded.on((score) => {
       const store = useStudioStore.getState();
-      const tracks: TrackItem[] = score.tracks.map((track, idx) => {
+      const tabId = store.activeTab.id;
+      const baseTracks: TrackItem[] = score.tracks.map((track, idx) => {
         const firstStaff = track.staves[0];
         const tuning = firstStaff?.tuning ? Array.from(firstStaff.tuning) : [];
         return {
@@ -163,6 +235,7 @@ export function useAlphaTab(
         };
       });
 
+      const sections = extractSections(score);
       const title = score.title?.trim() || store.activeTab.title;
       const artist = score.artist?.trim() || store.activeTab.artist;
       const tempo = score.tempo || 120;
@@ -172,18 +245,94 @@ export function useAlphaTab(
         artist,
         tempo,
         totalBars: score.masterBars.length,
-        tracks,
+        tracks: baseTracks,
+        sections,
       });
 
       // Persist parsed metadata for local IndexedDB tabs
       if (!store.activeTab.isDemo) {
-        void touchTabOpened(store.activeTab.id, {
+        void touchTabOpened(tabId, {
           title,
           artist,
-          trackCount: tracks.length,
+          trackCount: baseTracks.length,
           bpm: tempo,
         });
       }
+
+      // Hydrate bookmarks & saved per-tab practice preferences
+      void (async () => {
+        try {
+          const [bookmarks, savedPrefs] = await Promise.all([
+            listBookmarksForTab(tabId),
+            getTabPreferences(tabId),
+          ]);
+
+          // Guard against rapid tab switches
+          if (useStudioStore.getState().activeTab.id !== tabId || apiRef.current !== api) {
+            return;
+          }
+
+          useStudioStore.getState().setBookmarks(bookmarks);
+
+          if (savedPrefs) {
+            restoringPrefsRef.current = true;
+            try {
+              const cur = useStudioStore.getState();
+              if (Number.isFinite(savedPrefs.playbackSpeed)) {
+                cur.setPlaybackSpeed(savedPrefs.playbackSpeed);
+              }
+              if (Number.isFinite(savedPrefs.zoom) && Math.abs(savedPrefs.zoom - cur.zoom) > 0.01) {
+                cur.setZoom(savedPrefs.zoom);
+              }
+
+              const validSelected = (savedPrefs.selectedTrackIndexes ?? []).filter(
+                (i) => i >= 0 && i < score.tracks.length
+              );
+              const selectedSet = new Set(validSelected.length > 0 ? validSelected : [0]);
+
+              const restoredTracks: TrackItem[] = baseTracks.map((tr) => {
+                const pref = savedPrefs.trackStates?.[tr.index];
+                const merged: TrackItem = {
+                  ...tr,
+                  selected: selectedSet.has(tr.index),
+                  volume: pref?.volume ?? tr.volume,
+                  mute: pref?.mute ?? tr.mute,
+                  solo: pref?.solo ?? tr.solo,
+                  transpose: pref?.transpose ?? tr.transpose,
+                };
+                const modelTrack = score.tracks[tr.index];
+                if (modelTrack && pref) {
+                  if (pref.volume !== 1.0) api.changeTrackVolume([modelTrack], pref.volume);
+                  if (pref.mute) api.changeTrackMute([modelTrack], true);
+                  if (pref.solo) api.changeTrackSolo([modelTrack], true);
+                  if (pref.transpose !== 0) {
+                    api.changeTrackTranspositionPitch([modelTrack], pref.transpose);
+                  }
+                }
+                return merged;
+              });
+
+              cur.setTracks(restoredTracks);
+              if (validSelected.length > 0 && !(validSelected.length === 1 && validSelected[0] === 0)) {
+                const models = validSelected.map((i) => score.tracks[i]).filter(Boolean);
+                if (models.length > 0) {
+                  api.renderTracks(models);
+                }
+              }
+
+              if (Math.abs(savedPrefs.playbackSpeed - 1.0) > 0.01) {
+                onPrefsRestoredRef.current?.(Math.round(savedPrefs.playbackSpeed * 100));
+              }
+            } finally {
+              window.setTimeout(() => {
+                restoringPrefsRef.current = false;
+              }, 350);
+            }
+          }
+        } catch {
+          // IndexedDB unavailable in private mode
+        }
+      })();
     });
 
     api.renderFinished.on(() => {
@@ -264,7 +413,13 @@ export function useAlphaTab(
       const store = useStudioStore.getState();
       const range = e.playbackRange;
       if (!range) {
-        store.setSelectionRange({ hasRange: false, startBar: null, endBar: null });
+        store.setSelectionRange({
+          hasRange: false,
+          startBar: null,
+          endBar: null,
+          startTick: null,
+          endTick: null,
+        });
         return;
       }
 
@@ -283,7 +438,13 @@ export function useAlphaTab(
         }
       }
 
-      store.setSelectionRange({ hasRange: true, startBar, endBar });
+      store.setSelectionRange({
+        hasRange: true,
+        startBar,
+        endBar,
+        startTick: range.startTick,
+        endTick: range.endTick,
+      });
       // Auto-enable looping when user drags an A-B section to practice
       if (!store.isLooping) {
         store.setIsLooping(true);
@@ -339,6 +500,40 @@ export function useAlphaTab(
     loadTabIntoApi(api, activeTab);
   }, [activeTab, loadTabIntoApi]);
 
+  // Debounced auto-save of per-tab practice memory (speed, zoom, track states)
+  useEffect(() => {
+    if (!scoreLoaded || restoringPrefsRef.current || tracks.length === 0) return;
+    const tabId = activeTab.id;
+    if (tabId.startsWith('preview-tex-')) return;
+
+    const timer = window.setTimeout(() => {
+      const trackStates: Record<number, TrackPref> = {};
+      const selectedTrackIndexes: number[] = [];
+      for (const tr of tracks) {
+        if (tr.selected) selectedTrackIndexes.push(tr.index);
+        trackStates[tr.index] = {
+          volume: tr.volume,
+          mute: tr.mute,
+          solo: tr.solo,
+          transpose: tr.transpose,
+        };
+      }
+      const prefs: TabPreferences = {
+        tabId,
+        playbackSpeed,
+        zoom,
+        selectedTrackIndexes,
+        trackStates,
+        updatedAt: Date.now(),
+      };
+      void saveTabPreferences(prefs).catch(() => {
+        // Ignore IndexedDB write failures in private browsing
+      });
+    }, 500);
+
+    return () => window.clearTimeout(timer);
+  }, [activeTab.id, scoreLoaded, playbackSpeed, zoom, tracks]);
+
   // Sync player scalar properties
   useEffect(() => {
     if (apiRef.current) apiRef.current.playbackSpeed = playbackSpeed;
@@ -374,9 +569,7 @@ export function useAlphaTab(
 
   // Imperative actions
   const playPause = useCallback(() => {
-    const api = apiRef.current;
-    if (!api) return;
-    api.playPause();
+    apiRef.current?.playPause();
   }, []);
 
   const stop = useCallback(() => {
@@ -398,13 +591,38 @@ export function useAlphaTab(
     api.tickPosition = Math.max(0, tick);
   }, []);
 
+  const setPlaybackRange = useCallback(
+    (
+      startTick: number,
+      endTick: number,
+      opts?: { enableLoop?: boolean; speed?: number }
+    ) => {
+      const api = apiRef.current;
+      if (!api) return;
+      const store = useStudioStore.getState();
+      if (opts?.speed !== undefined) {
+        store.setPlaybackSpeed(opts.speed);
+      }
+      if (opts?.enableLoop) {
+        store.setIsLooping(true);
+      }
+      api.playbackRange = { startTick, endTick };
+      api.tickPosition = Math.max(0, startTick);
+    },
+    []
+  );
+
   const clearSelectionRange = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
     api.playbackRange = null;
-    useStudioStore
-      .getState()
-      .setSelectionRange({ hasRange: false, startBar: null, endBar: null });
+    useStudioStore.getState().setSelectionRange({
+      hasRange: false,
+      startBar: null,
+      endBar: null,
+      startTick: null,
+      endTick: null,
+    });
   }, []);
 
   const toggleTrackSelection = useCallback((trackIndex: number) => {
@@ -414,7 +632,6 @@ export function useAlphaTab(
     const nextTracks = store.tracks.map((t) =>
       t.index === trackIndex ? { ...t, selected: !t.selected } : t
     );
-    // Keep at least one track rendered
     if (!nextTracks.some((t) => t.selected)) return;
 
     store.setTracks(nextTracks);
@@ -525,6 +742,27 @@ export function useAlphaTab(
       const store = useStudioStore.getState();
       if (store.showAlphaTexModal) return;
 
+      if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        store.setShowTunerModal(!store.showTunerModal);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (store.showTunerModal) {
+          store.setShowTunerModal(false);
+        } else if (store.showShortcutsModal) {
+          store.setShowShortcutsModal(false);
+        } else if (store.hasSelectionRange) {
+          clearSelectionRange();
+        } else {
+          stop();
+        }
+        return;
+      }
+
+      if (store.showTunerModal) return;
+
       if (e.code === 'Space') {
         e.preventDefault();
         playPause();
@@ -546,14 +784,6 @@ export function useAlphaTab(
         store.setPlaybackSpeed(store.playbackSpeed - 0.05);
       } else if (e.key === '=' || e.key === '+') {
         store.setPlaybackSpeed(store.playbackSpeed + 0.05);
-      } else if (e.key === 'Escape') {
-        if (store.showShortcutsModal) {
-          store.setShowShortcutsModal(false);
-        } else if (store.hasSelectionRange) {
-          clearSelectionRange();
-        } else {
-          stop();
-        }
       }
     };
 
@@ -566,6 +796,7 @@ export function useAlphaTab(
     stop,
     seekToTime,
     seekToTick,
+    setPlaybackRange,
     clearSelectionRange,
     toggleTrackSelection,
     selectSingleTrack,

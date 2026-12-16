@@ -5,14 +5,17 @@ import {
   FolderOpen,
   Guitar,
   Keyboard,
+  Languages,
   LayoutList,
   Moon,
   PanelLeft,
+  Radio,
   SlidersHorizontal,
   Sun,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useI18n } from '@/i18n/useI18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import { ACCEPTED_TAB_EXTENSIONS } from '@/utils/music';
 import { isTauriDesktop } from '@/utils/tauriBridge';
@@ -33,6 +36,7 @@ export function HeaderBar({
   wakeLockActive,
   onToggleWakeLock,
 }: HeaderBarProps) {
+  const { locale, t, toggleLocale } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showViewMenu, setShowViewMenu] = useState(false);
   const desktopMode = isTauriDesktop();
@@ -44,6 +48,7 @@ export function HeaderBar({
   const showLibrary = useStudioStore((s) => s.showLibrary);
   const showMixer = useStudioStore((s) => s.showMixer);
   const showFretboard = useStudioStore((s) => s.showFretboard);
+  const showTunerModal = useStudioStore((s) => s.showTunerModal);
   const zoom = useStudioStore((s) => s.zoom);
   const layoutMode = useStudioStore((s) => s.layoutMode);
   const notationProfile = useStudioStore((s) => s.notationProfile);
@@ -58,6 +63,7 @@ export function HeaderBar({
   const setPaperTheme = useStudioStore((s) => s.setPaperTheme);
   const setShowAlphaTexModal = useStudioStore((s) => s.setShowAlphaTexModal);
   const setShowShortcutsModal = useStudioStore((s) => s.setShowShortcutsModal);
+  const setShowTunerModal = useStudioStore((s) => s.setShowTunerModal);
 
   return (
     <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#121621]/95 px-3 backdrop-blur-md">
@@ -66,7 +72,7 @@ export function HeaderBar({
         <button
           type="button"
           onClick={toggleLibrary}
-          title={showLibrary ? '隐藏曲谱库' : '显示曲谱库'}
+          title={showLibrary ? t.libraryToggleHide : t.libraryToggleShow}
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
             showLibrary
               ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
@@ -80,7 +86,7 @@ export function HeaderBar({
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-zinc-950 shadow-sm shadow-amber-500/20">
             <Guitar className="h-4 w-4 stroke-[2.4]" />
           </div>
-          <div className="hidden leading-tight md:block">
+          <div className="hidden leading-tight xl:block">
             <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-zinc-100">
               <span>GP Tab Studio</span>
               <span
@@ -93,13 +99,13 @@ export function HeaderBar({
                 {desktopMode ? 'DESKTOP' : 'LOCAL'}
               </span>
             </div>
-            <p className="text-[11px] text-zinc-400">纯前端本地吉他谱练琴工作室</p>
+            <p className="text-[11px] text-zinc-400">{t.appTagline}</p>
           </div>
         </div>
       </div>
 
       {/* Center: Active Score Metadata */}
-      <div className="flex min-w-0 flex-1 flex-col items-center justify-center text-center">
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden px-1 text-center">
         <div className="flex max-w-full items-center gap-2">
           <h1 className="truncate text-sm font-semibold text-zinc-100 sm:text-base">
             {scoreTitle || activeTab.title}
@@ -109,7 +115,7 @@ export function HeaderBar({
           </span>
         </div>
         <div className="flex items-center gap-2 text-[11px] text-zinc-400">
-          <span className="truncate">{scoreArtist || activeTab.artist || '未知作者'}</span>
+          <span className="truncate">{scoreArtist || activeTab.artist || t.unknownArtist}</span>
           <span className="text-zinc-600">•</span>
           <span className="shrink-0 font-mono text-amber-400/90">♩= {scoreTempo} BPM</span>
         </div>
@@ -143,17 +149,32 @@ export function HeaderBar({
           className="flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-zinc-950 shadow-sm shadow-amber-500/20 transition hover:bg-amber-400"
         >
           <FolderOpen className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">导入曲谱</span>
+          <span className="hidden sm:inline">{t.importTab}</span>
+        </button>
+
+        {/* Smart Score-Aware Tuner Button */}
+        <button
+          type="button"
+          onClick={() => setShowTunerModal(true)}
+          title={t.tunerTooltip}
+          className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+            showTunerModal
+              ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+              : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
+          }`}
+        >
+          <Radio className="h-3.5 w-3.5 text-emerald-400" />
+          <span className="hidden lg:inline">{t.tuner}</span>
         </button>
 
         <button
           type="button"
           onClick={() => setShowAlphaTexModal(true)}
-          title="AlphaTex 在线编谱器"
+          title={t.alphaTexTooltip}
           className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
         >
           <Code2 className="h-3.5 w-3.5 text-sky-400" />
-          <span className="hidden lg:inline">AlphaTex</span>
+          <span className="hidden xl:inline">AlphaTex</span>
         </button>
 
         {/* Display Settings Popover */}
@@ -161,7 +182,7 @@ export function HeaderBar({
           <button
             type="button"
             onClick={() => setShowViewMenu((v) => !v)}
-            title="谱面显示设置"
+            title={t.viewTooltip}
             className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
               showViewMenu
                 ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
@@ -169,22 +190,21 @@ export function HeaderBar({
             }`}
           >
             <LayoutList className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">视图</span>
+            <span className="hidden xl:inline">{t.view}</span>
           </button>
 
           {showViewMenu && (
             <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setShowViewMenu(false)}
-              />
+              <div className="fixed inset-0 z-40" onClick={() => setShowViewMenu(false)} />
               <div className="absolute right-0 z-50 mt-2 w-72 rounded-xl border border-white/15 bg-[#161b28] p-3.5 shadow-2xl shadow-black/60">
-                <div className="mb-3 text-xs font-semibold text-zinc-200">谱面视图设置</div>
+                <div className="mb-3 text-xs font-semibold text-zinc-200">
+                  {t.viewSettingsTitle}
+                </div>
 
                 {/* Zoom */}
                 <div className="mb-3">
                   <div className="mb-1.5 flex items-center justify-between text-xs text-zinc-400">
-                    <span>缩放比例</span>
+                    <span>{t.zoomScale}</span>
                     <span className="font-mono text-amber-400">{Math.round(zoom * 100)}%</span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -216,12 +236,12 @@ export function HeaderBar({
 
                 {/* Layout Mode */}
                 <div className="mb-3">
-                  <div className="mb-1.5 text-xs text-zinc-400">排版方式</div>
+                  <div className="mb-1.5 text-xs text-zinc-400">{t.layoutMode}</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
-                        { id: 'page', label: '竖向翻页' },
-                        { id: 'horizontal', label: '横向流式' },
+                        { id: 'page', label: t.layoutPage },
+                        { id: 'horizontal', label: t.layoutHorizontal },
                       ] as { id: ScoreLayoutMode; label: string }[]
                     ).map((item) => (
                       <button
@@ -242,13 +262,13 @@ export function HeaderBar({
 
                 {/* Notation Profile */}
                 <div className="mb-3">
-                  <div className="mb-1.5 text-xs text-zinc-400">乐谱谱表</div>
+                  <div className="mb-1.5 text-xs text-zinc-400">{t.notationProfile}</div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        { id: 'default', label: '双谱' },
-                        { id: 'tab', label: '仅六线' },
-                        { id: 'score', label: '仅五线' },
+                        { id: 'default', label: t.profileBoth },
+                        { id: 'tab', label: t.profileTab },
+                        { id: 'score', label: t.profileScore },
                       ] as { id: NotationProfile; label: string }[]
                     ).map((item) => (
                       <button
@@ -269,7 +289,7 @@ export function HeaderBar({
 
                 {/* Paper Theme */}
                 <div>
-                  <div className="mb-1.5 text-xs text-zinc-400">谱面背景</div>
+                  <div className="mb-1.5 text-xs text-zinc-400">{t.scoreTheme}</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -281,7 +301,7 @@ export function HeaderBar({
                       }`}
                     >
                       <Sun className="h-3.5 w-3.5" />
-                      护眼纸质
+                      {t.themePaper}
                     </button>
                     <button
                       type="button"
@@ -293,7 +313,7 @@ export function HeaderBar({
                       }`}
                     >
                       <Moon className="h-3.5 w-3.5" />
-                      深色夜读
+                      {t.themeDark}
                     </button>
                   </div>
                 </div>
@@ -306,7 +326,7 @@ export function HeaderBar({
         <button
           type="button"
           onClick={toggleFretboard}
-          title={showFretboard ? '隐藏实时指板' : '显示实时指板'}
+          title={showFretboard ? t.fretboardToggleHide : t.fretboardToggleShow}
           className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
             showFretboard
               ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
@@ -316,13 +336,13 @@ export function HeaderBar({
           <Guitar className="h-4 w-4" />
         </button>
 
-        {/* Screen Wake Lock Toggle (Great for iPad / Stand practice) */}
+        {/* Screen Wake Lock Toggle */}
         {wakeLockSupported && (
           <button
             type="button"
             onClick={onToggleWakeLock}
-            title={wakeLockActive ? '已开启练琴防息屏（点击关闭）' : '开启练琴防息屏'}
-            className={`hidden h-9 w-9 items-center justify-center rounded-lg border transition sm:flex ${
+            title={wakeLockActive ? t.wakeLockOn : t.wakeLockOff}
+            className={`hidden h-9 w-9 items-center justify-center rounded-lg border transition md:flex ${
               wakeLockActive
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                 : 'border-white/10 bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-zinc-100'
@@ -336,7 +356,7 @@ export function HeaderBar({
         <button
           type="button"
           onClick={toggleMixer}
-          title={showMixer ? '隐藏音轨混音器' : '打开音轨混音器与音色设置'}
+          title={showMixer ? t.mixerTooltipClose : t.mixerTooltipOpen}
           className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
             showMixer
               ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
@@ -344,14 +364,25 @@ export function HeaderBar({
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">混音器</span>
+          <span className="hidden lg:inline">{t.mixer}</span>
+        </button>
+
+        {/* Bilingual Locale Switcher (中文 / EN) */}
+        <button
+          type="button"
+          onClick={toggleLocale}
+          title={t.langSwitchTooltip}
+          className="hidden h-9 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[11px] font-semibold text-zinc-300 transition hover:bg-white/10 hover:text-zinc-100 sm:flex"
+        >
+          <Languages className="h-3.5 w-3.5 text-zinc-400" />
+          <span>{locale === 'zh' ? 'EN' : '中'}</span>
         </button>
 
         {/* Shortcuts & Guide */}
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}
-          title="快捷键与使用说明"
+          title={t.shortcutsTooltip}
           className="hidden h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-zinc-400 transition hover:bg-white/10 hover:text-zinc-100 sm:flex"
         >
           <Keyboard className="h-4 w-4" />

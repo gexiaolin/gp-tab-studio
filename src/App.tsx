@@ -7,20 +7,30 @@ import { PlayerTransportBar } from '@/components/PlayerTransportBar';
 import { ScoreViewport } from '@/components/ScoreViewport';
 import { ShortcutsModal } from '@/components/ShortcutsModal';
 import { TrackMixerDrawer } from '@/components/TrackMixerDrawer';
+import { TunerModal } from '@/components/TunerModal';
 import { DEMO_SCORES } from '@/data/demoScores';
 import {
   deleteCustomSoundFont,
   deleteLocalTab,
+  deletePracticeBookmark,
+  listBookmarksForTab,
   listCustomSoundFonts,
   listLocalTabs,
   saveCustomSoundFont,
   saveLocalTab,
+  savePracticeBookmark,
   toggleTabFavorite,
 } from '@/db/libraryDb';
 import { useAlphaTab } from '@/hooks/useAlphaTab';
 import { useWakeLock } from '@/hooks/useWakeLock';
+import { translations } from '@/i18n/translations';
 import { useStudioStore } from '@/store/useStudioStore';
-import type { StoredSoundFont, StoredTab } from '@/types/tab';
+import type {
+  PracticeBookmark,
+  SectionMarker,
+  StoredSoundFont,
+  StoredTab,
+} from '@/types/tab';
 import { detectTabFormat, stripFileExtension } from '@/utils/music';
 import {
   isTauriDesktop,
@@ -63,7 +73,17 @@ export default function App() {
     }, 3200);
   }, []);
 
-  const controller = useAlphaTab(scoreContainerRef, scoreScrollRef);
+  const handlePrefsRestored = useCallback(
+    (speedPercent: number) => {
+      const dict = translations[useStudioStore.getState().locale];
+      showToast(dict.toastRestoredPrefs(speedPercent));
+    },
+    [showToast]
+  );
+
+  const controller = useAlphaTab(scoreContainerRef, scoreScrollRef, {
+    onPrefsRestored: handlePrefsRestored,
+  });
   const wakeLock = useWakeLock();
 
   const refreshLocalTabs = useCallback(async () => {
@@ -120,7 +140,6 @@ export default function App() {
     if (isTauriDesktop() && desktopFolderPath) {
       void loadDesktopFolder(desktopFolderPath, true);
     }
-    // Only auto-scan on initial mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -241,6 +260,90 @@ export default function App() {
       } catch (err) {
         showToast(err instanceof Error ? err.message : `打开失败：${entry.fileName}`);
       }
+    },
+    [showToast]
+  );
+
+  // Section Markers & Practice Bookmarks Handlers
+  const handleJumpToSection = useCallback(
+    (section: SectionMarker) => {
+      controller.seekToTick(section.startTick);
+      useStudioStore.getState().setCurrentBarIndex(Math.max(0, section.startBar - 1));
+    },
+    [controller]
+  );
+
+  const handleLoopSection = useCallback(
+    (section: SectionMarker) => {
+      controller.setPlaybackRange(section.startTick, section.endTick, { enableLoop: true });
+      const dict = translations[useStudioStore.getState().locale];
+      showToast(dict.toastSectionLoop(section.text));
+    },
+    [controller, showToast]
+  );
+
+  const handleSaveBookmark = useCallback(
+    async (name: string) => {
+      const store = useStudioStore.getState();
+      const {
+        activeTab,
+        selectionStartTick,
+        selectionEndTick,
+        selectionStartBar,
+        selectionEndBar,
+        playbackSpeed,
+      } = store;
+
+      if (
+        selectionStartTick === null ||
+        selectionEndTick === null ||
+        selectionStartBar === null ||
+        selectionEndBar === null
+      ) {
+        return;
+      }
+
+      const bm: PracticeBookmark = {
+        id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        tabId: activeTab.id,
+        name,
+        startTick: selectionStartTick,
+        endTick: selectionEndTick,
+        startBar: selectionStartBar,
+        endBar: selectionEndBar,
+        speed: playbackSpeed,
+        createdAt: Date.now(),
+      };
+
+      await savePracticeBookmark(bm);
+      const updated = await listBookmarksForTab(activeTab.id);
+      useStudioStore.getState().setBookmarks(updated);
+      const dict = translations[useStudioStore.getState().locale];
+      showToast(dict.toastSavedBookmark(name));
+    },
+    [showToast]
+  );
+
+  const handleApplyBookmark = useCallback(
+    (bm: PracticeBookmark) => {
+      controller.setPlaybackRange(bm.startTick, bm.endTick, {
+        enableLoop: true,
+        speed: bm.speed,
+      });
+      const dict = translations[useStudioStore.getState().locale];
+      showToast(dict.toastLoadedBookmark(bm.name, Math.round(bm.speed * 100)));
+    },
+    [controller, showToast]
+  );
+
+  const handleDeleteBookmark = useCallback(
+    async (id: string) => {
+      await deletePracticeBookmark(id);
+      const tabId = useStudioStore.getState().activeTab.id;
+      const updated = await listBookmarksForTab(tabId);
+      useStudioStore.getState().setBookmarks(updated);
+      const dict = translations[useStudioStore.getState().locale];
+      showToast(dict.toastDeletedBookmark);
     },
     [showToast]
   );
@@ -469,6 +572,11 @@ export default function App() {
             onPrintScore={controller.printScore}
             onDownloadMidi={controller.downloadMidi}
             onSelectTrack={controller.selectSingleTrack}
+            onJumpToSection={handleJumpToSection}
+            onLoopSection={handleLoopSection}
+            onSaveBookmark={handleSaveBookmark}
+            onApplyBookmark={handleApplyBookmark}
+            onDeleteBookmark={handleDeleteBookmark}
           />
           <FretboardVisualizer />
         </div>
@@ -493,6 +601,7 @@ export default function App() {
       />
 
       {/* Modals */}
+      <TunerModal />
       <AlphaTexModal
         onPreviewTex={handlePreviewTex}
         onSaveTexToLibrary={handleSaveTexToLibrary}

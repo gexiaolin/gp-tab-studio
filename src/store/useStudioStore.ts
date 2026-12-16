@@ -1,17 +1,24 @@
 import { create } from 'zustand';
 import type {
   ActiveNote,
+  Locale,
   NotationProfile,
+  PracticeBookmark,
   ScoreLayoutMode,
   ScorePaperTheme,
+  SectionMarker,
   SpeedTrainerConfig,
   StoredSoundFont,
   StoredTab,
   TrackItem,
 } from '@/types/tab';
 import { DEMO_SCORES } from '@/data/demoScores';
+import { detectInitialLocale } from '@/i18n/translations';
 
 interface StudioState {
+  // Locale (i18n)
+  locale: Locale;
+
   // Library & active score
   localTabs: StoredTab[];
   activeTab: StoredTab;
@@ -21,6 +28,10 @@ interface StudioState {
   scoreLoaded: boolean;
   isLoadingScore: boolean;
   errorMessage: string | null;
+
+  // Sections & Practice Bookmarks
+  sections: SectionMarker[];
+  bookmarks: PracticeBookmark[];
 
   // Custom SoundFonts
   customSoundFonts: StoredSoundFont[];
@@ -44,6 +55,8 @@ interface StudioState {
   hasSelectionRange: boolean;
   selectionStartBar: number | null;
   selectionEndBar: number | null;
+  selectionStartTick: number | null;
+  selectionEndTick: number | null;
 
   // Progressive A-B Speed Trainer
   speedTrainer: SpeedTrainerConfig;
@@ -63,8 +76,12 @@ interface StudioState {
   showFretboard: boolean;
   showAlphaTexModal: boolean;
   showShortcutsModal: boolean;
+  showTunerModal: boolean;
 
   // Actions
+  setLocale: (locale: Locale) => void;
+  toggleLocale: () => void;
+
   setLocalTabs: (tabs: StoredTab[]) => void;
   setActiveTab: (tab: StoredTab) => void;
   setScoreMeta: (meta: {
@@ -73,7 +90,9 @@ interface StudioState {
     tempo: number;
     totalBars: number;
     tracks: TrackItem[];
+    sections: SectionMarker[];
   }) => void;
+  setBookmarks: (bookmarks: PracticeBookmark[]) => void;
   setIsLoadingScore: (loading: boolean) => void;
   setErrorMessage: (msg: string | null) => void;
 
@@ -99,6 +118,8 @@ interface StudioState {
     hasRange: boolean;
     startBar: number | null;
     endBar: number | null;
+    startTick: number | null;
+    endTick: number | null;
   }) => void;
 
   updateSpeedTrainer: (patch: Partial<SpeedTrainerConfig>) => void;
@@ -117,9 +138,12 @@ interface StudioState {
   toggleFretboard: () => void;
   setShowAlphaTexModal: (open: boolean) => void;
   setShowShortcutsModal: (open: boolean) => void;
+  setShowTunerModal: (open: boolean) => void;
 }
 
 export const useStudioStore = create<StudioState>((set) => ({
+  locale: detectInitialLocale(),
+
   localTabs: [],
   activeTab: DEMO_SCORES[0],
   scoreTitle: DEMO_SCORES[0].title,
@@ -128,6 +152,9 @@ export const useStudioStore = create<StudioState>((set) => ({
   scoreLoaded: false,
   isLoadingScore: true,
   errorMessage: null,
+
+  sections: [],
+  bookmarks: [],
 
   customSoundFonts: [],
   activeSoundFontId: 'builtin',
@@ -149,6 +176,8 @@ export const useStudioStore = create<StudioState>((set) => ({
   hasSelectionRange: false,
   selectionStartBar: null,
   selectionEndBar: null,
+  selectionStartTick: null,
+  selectionEndTick: null,
 
   speedTrainer: {
     enabled: false,
@@ -172,6 +201,26 @@ export const useStudioStore = create<StudioState>((set) => ({
   showFretboard: true,
   showAlphaTexModal: false,
   showShortcutsModal: false,
+  showTunerModal: false,
+
+  setLocale: (locale) => {
+    try {
+      window.localStorage.setItem('gp-tab-studio:locale', locale);
+    } catch {
+      // Ignore storage write errors
+    }
+    set({ locale });
+  },
+  toggleLocale: () =>
+    set((state) => {
+      const next: Locale = state.locale === 'zh' ? 'en' : 'zh';
+      try {
+        window.localStorage.setItem('gp-tab-studio:locale', next);
+      } catch {
+        // Ignore storage write errors
+      }
+      return { locale: next };
+    }),
 
   setLocalTabs: (localTabs) => set({ localTabs }),
   setActiveTab: (activeTab) =>
@@ -183,23 +232,28 @@ export const useStudioStore = create<StudioState>((set) => ({
       currentTick: 0,
       currentBarIndex: 0,
       activeNotes: [],
+      sections: [],
       hasSelectionRange: false,
       selectionStartBar: null,
       selectionEndBar: null,
+      selectionStartTick: null,
+      selectionEndTick: null,
     }),
-  setScoreMeta: ({ title, artist, tempo, totalBars, tracks }) =>
+  setScoreMeta: ({ title, artist, tempo, totalBars, tracks, sections }) =>
     set((state) => ({
       scoreTitle: title || state.activeTab.title,
       scoreArtist: artist || state.activeTab.artist,
       scoreTempo: tempo || 120,
       totalBars,
       tracks,
+      sections,
       fretboardTrackIndex:
         tracks.find((t) => t.selected && !t.isPercussion && t.stringCount > 0)?.index ?? 0,
       scoreLoaded: true,
       isLoadingScore: false,
       errorMessage: null,
     })),
+  setBookmarks: (bookmarks) => set({ bookmarks }),
   setIsLoadingScore: (isLoadingScore) => set({ isLoadingScore }),
   setErrorMessage: (errorMessage) => set({ errorMessage, isLoadingScore: false }),
 
@@ -218,11 +272,13 @@ export const useStudioStore = create<StudioState>((set) => ({
   setMetronomeVolume: (metronomeVolume) => set({ metronomeVolume }),
   setCountInVolume: (countInVolume) => set({ countInVolume }),
   setIsLooping: (isLooping) => set({ isLooping }),
-  setSelectionRange: ({ hasRange, startBar, endBar }) =>
+  setSelectionRange: ({ hasRange, startBar, endBar, startTick, endTick }) =>
     set({
       hasSelectionRange: hasRange,
       selectionStartBar: startBar,
       selectionEndBar: endBar,
+      selectionStartTick: startTick,
+      selectionEndTick: endTick,
     }),
 
   updateSpeedTrainer: (patch) =>
@@ -247,4 +303,5 @@ export const useStudioStore = create<StudioState>((set) => ({
   toggleFretboard: () => set((state) => ({ showFretboard: !state.showFretboard })),
   setShowAlphaTexModal: (showAlphaTexModal) => set({ showAlphaTexModal }),
   setShowShortcutsModal: (showShortcutsModal) => set({ showShortcutsModal }),
+  setShowTunerModal: (showTunerModal) => set({ showTunerModal }),
 }));

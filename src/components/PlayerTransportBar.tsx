@@ -12,6 +12,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useI18n } from '@/i18n/useI18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import { formatTimeMs } from '@/utils/music';
 
@@ -28,6 +29,7 @@ export function PlayerTransportBar({
   onStop,
   onSeekTime,
 }: PlayerTransportBarProps) {
+  const { t } = useI18n();
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showTrainerMenu, setShowTrainerMenu] = useState(false);
 
@@ -70,7 +72,7 @@ export function PlayerTransportBar({
             type="button"
             disabled={!playerReady}
             onClick={onPlayPause}
-            title={isPlaying ? '暂停 (Space)' : '播放 (Space)'}
+            title={isPlaying ? t.pause : t.play}
             className={`flex h-10 w-10 items-center justify-center rounded-full font-semibold transition ${
               playerReady
                 ? 'bg-gradient-to-br from-amber-400 to-orange-500 text-zinc-950 shadow-md shadow-amber-500/25 hover:brightness-110 active:scale-95'
@@ -90,7 +92,7 @@ export function PlayerTransportBar({
             type="button"
             disabled={!playerReady}
             onClick={onStop}
-            title="停止回到开头 (Esc)"
+            title={t.stop}
             className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-zinc-100 disabled:opacity-40"
           >
             <Square className="h-3.5 w-3.5 fill-current" />
@@ -110,7 +112,7 @@ export function PlayerTransportBar({
         <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
           {!playerReady ? (
             <div className="flex min-w-0 flex-1 items-center gap-2 text-xs text-zinc-400">
-              <span className="truncate">正在初始化音频合成器与音色库...</span>
+              <span className="truncate">{t.initializingSynth}</span>
               <span className="shrink-0 font-mono text-amber-400">
                 {Math.round(soundFontProgress * 100)}%
               </span>
@@ -122,7 +124,7 @@ export function PlayerTransportBar({
               </span>
               <input
                 type="range"
-                aria-label="播放进度"
+                aria-label="Playback position"
                 min={0}
                 max={Math.max(1, endTimeMs)}
                 value={Math.min(currentTimeMs, endTimeMs)}
@@ -136,7 +138,7 @@ export function PlayerTransportBar({
           )}
         </div>
 
-        {/* Right: Practice Controls (Speed, Trainer, Loop, Metronome, Count-In, Volume) */}
+        {/* Right: Practice Controls */}
         <div className="flex items-center gap-1.5">
           {/* Speed Popover */}
           <div className="relative">
@@ -146,7 +148,7 @@ export function PlayerTransportBar({
                 setShowSpeedMenu((v) => !v);
                 setShowTrainerMenu(false);
               }}
-              title="调整播放速度 (- / +)"
+              title={t.speedTooltip}
               className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-xs font-medium transition ${
                 playbackSpeed !== 1.0
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
@@ -162,7 +164,7 @@ export function PlayerTransportBar({
                 <div className="fixed inset-0 z-40" onClick={() => setShowSpeedMenu(false)} />
                 <div className="absolute right-0 bottom-12 z-50 w-64 rounded-xl border border-white/15 bg-[#161b28] p-3.5 shadow-2xl shadow-black/60">
                   <div className="mb-2 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-zinc-200">播放速度</span>
+                    <span className="font-semibold text-zinc-200">{t.speedTitle}</span>
                     <span className="font-mono text-amber-400">
                       {Math.round(playbackSpeed * 100)}%
                     </span>
@@ -205,7 +207,7 @@ export function PlayerTransportBar({
                 setShowTrainerMenu((v) => !v);
                 setShowSpeedMenu(false);
               }}
-              title="渐进提速练琴模式"
+              title={t.speedTrainerTitle}
               className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
                 speedTrainer.enabled
                   ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
@@ -213,7 +215,7 @@ export function PlayerTransportBar({
               }`}
             >
               <TrendingUp className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">渐进提速</span>
+              <span className="hidden xl:inline">{t.speedTrainerBtn}</span>
             </button>
 
             {showTrainerMenu && (
@@ -222,8 +224,10 @@ export function PlayerTransportBar({
                 <div className="absolute right-0 bottom-12 z-50 w-72 rounded-xl border border-white/15 bg-[#161b28] p-4 shadow-2xl shadow-black/60">
                   <div className="mb-3 flex items-center justify-between">
                     <div>
-                      <div className="text-xs font-semibold text-zinc-100">渐进提速练琴模式</div>
-                      <div className="text-[11px] text-zinc-400">循环完成指定遍数后自动提速</div>
+                      <div className="text-xs font-semibold text-zinc-100">
+                        {t.speedTrainerTitle}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">{t.speedTrainerDesc}</div>
                     </div>
                     <button
                       type="button"
@@ -234,14 +238,14 @@ export function PlayerTransportBar({
                           : 'bg-white/10 text-zinc-300 hover:bg-white/20'
                       }`}
                     >
-                      {speedTrainer.enabled ? '已开启' : '开启'}
+                      {speedTrainer.enabled ? t.trainerOn : t.trainerOff}
                     </button>
                   </div>
 
                   <div className="space-y-3 text-xs">
                     <div>
                       <div className="mb-1 flex justify-between text-zinc-400">
-                        <span>起始速度</span>
+                        <span>{t.startSpeed}</span>
                         <span className="font-mono text-amber-400">
                           {Math.round(speedTrainer.startSpeed * 100)}%
                         </span>
@@ -265,7 +269,7 @@ export function PlayerTransportBar({
 
                     <div>
                       <div className="mb-1 flex justify-between text-zinc-400">
-                        <span>目标速度</span>
+                        <span>{t.targetSpeed}</span>
                         <span className="font-mono text-emerald-400">
                           {Math.round(speedTrainer.targetSpeed * 100)}%
                         </span>
@@ -289,7 +293,9 @@ export function PlayerTransportBar({
 
                     <div className="grid grid-cols-2 gap-2">
                       <label className="block">
-                        <span className="mb-1 block text-[11px] text-zinc-400">每次提速 (%)</span>
+                        <span className="mb-1 block text-[11px] text-zinc-400">
+                          {t.stepPercent}
+                        </span>
                         <select
                           value={speedTrainer.stepPercent}
                           onChange={(e) =>
@@ -306,7 +312,9 @@ export function PlayerTransportBar({
                       </label>
 
                       <label className="block">
-                        <span className="mb-1 block text-[11px] text-zinc-400">每档循环次数</span>
+                        <span className="mb-1 block text-[11px] text-zinc-400">
+                          {t.loopsPerStep}
+                        </span>
                         <select
                           value={speedTrainer.loopsPerStep}
                           onChange={(e) =>
@@ -316,7 +324,7 @@ export function PlayerTransportBar({
                         >
                           {[1, 2, 3, 4].map((cnt) => (
                             <option key={cnt} value={cnt}>
-                              {cnt} 遍
+                              {cnt} {t.loopsUnit}
                             </option>
                           ))}
                         </select>
@@ -332,7 +340,7 @@ export function PlayerTransportBar({
           <button
             type="button"
             onClick={() => setIsLooping(!isLooping)}
-            title="循环播放 (L)"
+            title={t.loopTooltip}
             className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
               isLooping
                 ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
@@ -346,7 +354,7 @@ export function PlayerTransportBar({
           <button
             type="button"
             onClick={() => setMetronomeVolume(metronomeVolume > 0 ? 0 : 1)}
-            title="节拍器开关 (M)"
+            title={t.metronomeTooltip}
             className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
               metronomeVolume > 0
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
@@ -360,7 +368,7 @@ export function PlayerTransportBar({
           <button
             type="button"
             onClick={() => setCountInVolume(countInVolume > 0 ? 0 : 1)}
-            title="预备拍开关 (C)"
+            title={t.countInTooltip}
             className={`hidden h-9 w-9 items-center justify-center rounded-lg border transition sm:flex ${
               countInVolume > 0
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
@@ -375,7 +383,7 @@ export function PlayerTransportBar({
             <button
               type="button"
               onClick={() => setMasterVolume(masterVolume > 0 ? 0 : 0.9)}
-              title={masterVolume > 0 ? '静音' : '取消静音'}
+              title={masterVolume > 0 ? t.muteTooltip : t.unmuteTooltip}
               className="text-zinc-400 transition hover:text-zinc-100"
             >
               {masterVolume === 0 ? (
@@ -386,7 +394,7 @@ export function PlayerTransportBar({
             </button>
             <input
               type="range"
-              aria-label="主音量"
+              aria-label="Master volume"
               min={0}
               max={1}
               step={0.05}

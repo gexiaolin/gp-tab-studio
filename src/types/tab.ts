@@ -1,3 +1,5 @@
+export type Locale = 'zh' | 'en';
+
 export type TabFormat = 'gp3' | 'gp4' | 'gp5' | 'gpx' | 'gp' | 'tex' | 'xml';
 
 export interface StoredTab {
@@ -27,6 +29,45 @@ export interface StoredSoundFont {
   size: number;
   data: ArrayBuffer;
   createdAt: number;
+}
+
+export interface SectionMarker {
+  index: number;
+  marker: string;
+  text: string;
+  /** 1-based bar numbers */
+  startBar: number;
+  endBar: number;
+  startTick: number;
+  endTick: number;
+}
+
+export interface PracticeBookmark {
+  id: string;
+  tabId: string;
+  name: string;
+  startTick: number;
+  endTick: number;
+  startBar: number;
+  endBar: number;
+  speed: number;
+  createdAt: number;
+}
+
+export interface TrackPref {
+  volume: number;
+  mute: boolean;
+  solo: boolean;
+  transpose: number;
+}
+
+export interface TabPreferences {
+  tabId: string;
+  playbackSpeed: number;
+  zoom: number;
+  selectedTrackIndexes: number[];
+  trackStates: Record<number, TrackPref>;
+  updatedAt: number;
 }
 
 export interface TrackItem {

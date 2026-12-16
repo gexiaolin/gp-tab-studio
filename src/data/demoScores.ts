@@ -24,12 +24,15 @@ export const DEMO_SCORES: StoredTab[] = [
 \\tuning (E4 B3 G3 D3 A2 E2)
 \\instrument acousticguitarsteel
 \\ts (4 4)
+\\section "Intro"
 :8 3.5{ch "C"} 2.4 0.3 1.2 0.1 1.2 0.3 2.4 |
 3.6{ch "G"} 2.5 0.4 0.3 3.1 0.2 0.3 0.4 |
 0.5{ch "Am"} 2.4 2.3 1.2 0.1 1.2 2.3 2.4 |
 1.6{ch "Fmaj7"} 3.5 3.4 2.3 0.1 1.2 2.3 3.4 |
+\\section "Cadence"
 0.4{ch "Dm7"} 2.3 1.2 1.1 3.1 1.1 1.2 2.3 |
 3.6{ch "G7"} 2.5 0.4 0.3 1.1 0.2 0.3 0.4 |
+\\section "Outro"
 (3.5 2.4 0.3 1.2).4{ch "C"} :8 0.1 1.2 0.3 2.4 3.5 0.3 |
 (3.5 2.4 0.3 1.2 0.1).1 |`,
   },
@@ -56,10 +59,13 @@ export const DEMO_SCORES: StoredTab[] = [
 \\tuning (E4 B3 G3 D3 A2 E2)
 \\instrument overdrivenguitar
 \\ts (4 4)
+\\section "Riff A"
 :8 5.6{ch "Am7"} 8.6 5.5 7.5 5.4 7.4 5.3 7.3 |
 8.2 5.2 7.3 5.3 7.4 5.4 7.5 5.5 |
+\\section "IV Chord"
 5.5{ch "Dm7"} 8.5 5.4 7.4 5.3 7.3 8.2 5.2 |
 8.1 5.1 8.2 5.2 7.3 5.3 7.4 5.4 |
+\\section "Turnaround"
 7.5{ch "E7"} 9.4 7.3 9.3 8.2 9.3 7.3 9.4 |
 5.3{ch "Am"} 7.3 5.2 8.2 (5.1 8.2).4 5.1.4 |
 :8 8.2 5.2 7.3 5.3 7.4 5.4 7.5 5.6 |
@@ -102,9 +108,12 @@ export const DEMO_SCORES: StoredTab[] = [
 \\tuning (E4 B3 G3 D3 A2 E2)
 \\instrument electricguitarclean
 \\ts (4 4)
+\\section "Ascending"
 :16 5.6 6.6 7.6 8.6 5.5 6.5 7.5 8.5 5.4 6.4 7.4 8.4 5.3 6.3 7.3 8.3 |
 5.2 6.2 7.2 8.2 5.1 6.1 7.1 8.1 8.1 7.1 6.1 5.1 8.2 7.2 6.2 5.2 |
+\\section "Descending"
 8.3 7.3 6.3 5.3 8.4 7.4 6.4 5.4 8.5 7.5 6.5 5.5 8.6 7.6 6.6 5.6 |
+\\section "Pattern 1-3-2-4"
 5.6 7.6 6.6 8.6 5.5 7.5 6.5 8.5 5.4 7.4 6.4 8.4 5.3 7.3 6.3 8.3 |
 5.2 7.2 6.2 8.2 5.1 7.1 6.1 8.1 9.1 8.1 7.1 6.1 9.2 8.2 7.2 6.2 |
 5.6.2 (5.6 7.5 7.4 6.3 5.2 5.1).2 |`,
@@ -132,10 +141,12 @@ export const DEMO_SCORES: StoredTab[] = [
 \\tuning (E4 B3 G3 D3 A2 E2)
 \\instrument acousticguitarnylon
 \\ts (3 4)
+\\section "Theme A"
 :8 0.6{ch "Em"} 0.3 0.2 0.1 0.2 0.3 |
 0.6 0.3 0.2 3.1 0.2 0.3 |
 0.5{ch "Am"} 2.3 1.2 0.1 1.2 2.3 |
 0.5 2.3 1.2 5.1 1.2 2.3 |
+\\section "Dominant & Resolve"
 2.5{ch "B7"} 2.3 0.2 2.1 0.2 2.3 |
 2.5 2.3 0.2 3.1 2.1 0.1 |
 0.6{ch "Em"} 2.4 0.3 0.2 0.1 0.2 |
@@ -152,7 +163,9 @@ export const ALPHATEX_STARTER_TEMPLATE = `\\title "My Practice Riff"
 \\tuning (E4 B3 G3 D3 A2 E2)
 \\instrument electricguitarclean
 \\ts (4 4)
+\\section "Main Riff"
 :8 0.6 3.6 5.6 0.6 3.6 6.6 5.6 0.6 |
 0.5 2.5 3.5 5.5 3.5 2.5 0.5 3.6 |
+\\section "Chorus"
 (0.6 2.5 2.4).2 (3.6 5.5 5.4).2 |
 (5.6 7.5 7.4).1 |`;
