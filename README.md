@@ -1,109 +1,106 @@
 # GP Tab Studio
 
-> 纯前端 + Tauri 2 原生桌面端、本地优先（Local-First）的开源 Guitar Pro 吉他谱查看、播放与练琴工作室。
-> Local-first open-source Guitar Pro (`.gp3` / `.gp4` / `.gp5` / `.gpx` / `.gp`), MusicXML, and AlphaTex tab viewer, player, and practice studio — available as both a Web PWA and a lightweight Tauri 2 native desktop app (~6 MB macOS DMG).
+[![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg)](./LICENSE)
+[![Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202-24C8DB.svg)](https://v2.tauri.app/)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB.svg)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6.svg)](https://www.typescriptlang.org/)
 
-## ✨ 核心特性
+> **纯前端 + Tauri 2 原生桌面端、本地优先（Local-First）的开源 Guitar Pro 吉他谱查看、播放与练琴工作室。**
+>
+> **Local-first, open-source Guitar Pro (`.gp3` / `.gp4` / `.gp5` / `.gpx` / `.gp`), MusicXML, and AlphaTex tablature player & practice studio — runs as both a zero-server Web PWA and a lightweight ~6 MB native Tauri 2 desktop app.**
 
-### 通用能力（Web + 桌面端）
-- **全格式本地解析**：支持拖拽或点击打开 `.gp`、`.gp5`、`.gpx`、`.gp4`、`.gp3`、`.tex`（AlphaTex）、`.xml`/`.musicxml`，全部在本地完成解析与渲染，**不上传任何服务器**。
-- **离线本地谱夹（IndexedDB + PWA）**：导入的曲谱自动保存在本地 IndexedDB 中，支持搜索、收藏、删除，重启不丢失；Web 版支持安装为 PWA 离线应用。
-- **专业练琴播放器**：
-  - 实时播放光标跟随与自动滚屏；
-  - 拖拽小节快速创建 **A-B 循环区间**；
-  - **渐进提速练琴模式**：设置起始速度、目标速度、每次提速步长与循环遍数，每练完指定遍数自动提速；
-  - 25%–200% 变速、节拍器、预备拍、快捷键操作。
-- **实时互动指板（Fretboard Visualizer）**：自动识别当前音轨弦数、调弦与变调夹（支持 6 弦吉他、4 弦贝斯、特殊调弦等），随播放实时高亮品位与音名。
-- **多音轨混音器 & 自定义音色库**：支持多音轨同屏渲染、单轨独奏（Solo）/静音（Mute）、分轨音量与半音移调；内置轻量 `sonivox.sf2`，并支持导入本地 `.sf2/.sf3` SoundFont 提升音色。
-- **AlphaTex 在线编谱器**：内置轻量编谱器与速查语法，支持即时渲染预览并保存到本地谱夹。
-- **护眼阅读与导出**：支持「护眼纸质 / 深色夜读」原生谱面配色切换、双谱/仅六线/仅五线切换、横竖排版、练琴防息屏（Wake Lock），以及一键导出 MIDI 和打印/另存 PDF。
+🌐 **在线演示 / Live Demo**: https://gexiaolin.github.io/gp-tab-studio/
 
-### v0.3 练琴效率与国际化升级
-- **随谱智能调音器（Chromatic + Score-Aware Tuner，快捷键 `T`）**：
-  - 自动读取当前打开曲谱的真实调弦（支持 Standard E、Drop D、降半音、DADGAD、Open G、4 弦贝斯等）；
-  - 内置 YIN 高精度实时麦克风/声卡基频检测与指针表盘（±5 音分绿灯提示），支持 A4 标准音校准（432/440/442/444 Hz）；
-  - 点击任意目标弦即可发声播放温暖拨弦参考音，无麦克风也能听音调弦；macOS 桌面版已配置原生 `NSMicrophoneUsageDescription` 权限说明。
-- **段落导航（Section Markers）与难段练琴书签**：
-  - 自动提取 Guitar Pro / AlphaTex 谱面段落标记（如 `Intro / Verse / Chorus / Solo`），支持一键跳转与单段一键 A-B 循环；
-  - 支持将任意拖拽的 A-B 选区存为**练琴书签**（记住小节区间与练习速度），下次一点即刻恢复；
-  - **按曲目持久化状态记忆**：自动记住每首曲子上次的播放倍速、缩放比例、选中音轨与混音 Mute/Solo/音量/移调设置。
-- **中英双语切换（i18n）**：顶部栏一键切换「简体中文 / English」并持久化保存，面向全球吉他手友好。
+---
 
-### v0.2 桌面端专属能力（Tauri 2）
-- **极速轻量安装包**：macOS `.dmg` 仅约 **6 MB**，内存占用远低于 Electron。
-- **系统文件关联（双击直开）**：已注册 `.gp` / `.gp3` / `.gp4` / `.gp5` / `.gpx` / `.tex` / `.musicxml` 文件关联，在 Finder / 文件资源管理器中双击曲谱即可直接用 GP Tab Studio 打开。
-- **本地曲谱文件夹管理**：支持关联本机曲谱目录并由 Rust 原生递归扫描所有吉他谱，自动记忆上次目录，无需重复导入即可秒开磁盘上的海量曲谱。
+## ✨ 核心亮点 / Highlights
 
-## 🛠 技术栈
+### 🎧 本地伴奏音频同步 + WSOLA 高质量变速不变调（v0.4）
+- **绑定真实音频伴奏**：支持为任意吉他谱绑定本地 `MP3 / WAV / FLAC / OGG / M4A` 伴奏（或一键生成内置鼓+贝斯演示伴奏带），所有伴奏数据持久化缓存在本地 IndexedDB，不上传服务器。
+- **自研立体声 WSOLA AudioWorklet 引擎**：
+  - `1.0x` 原速零音高偏移时采用**无损直通**；
+  - `0.25x–2.0x` 变速时启用 2048 采样 Hann 窗 + 互相关对齐的 **WSOLA 变速不变调算法**，慢放扒 Solo 依然清晰通透；
+  - 支持 **±6 半音独立移调**：不重新调弦即可用标准 E 调弦直接跟弹降半音（Eb）或降全音歌曲；
+- **精准同步与混音**：可视化波形与实时播放头、毫秒级偏移对齐（`±10ms / ±50ms`）、微调速度比（`0.85x–1.15x`），以及一键切换「仅听伴奏（MIDI 静音）」与「伴奏 + MIDI 混合核对」。
 
-- **前端框架与构建**：React 19 + TypeScript + Vite 6
-- **桌面端外壳**：Tauri 2（Rust + `@tauri-apps/plugin-dialog`）
-- **曲谱渲染与音频合成**：[`@coderline/alphatab`](https://alphatab.net/) + `@coderline/alphatab-vite`（MPL-2.0）
-- **样式与图标**：Tailwind CSS v4 + Lucide Icons
-- **状态与本地存储**：Zustand + Dexie.js（IndexedDB）
-- **Web 离线化**：`vite-plugin-pwa`（桌面打包时自动禁用，避免本地资源缓存冲突）
+### 🎸 随谱智能调音器（v0.3）
+- **自动同步当前曲谱调弦**（快捷键 `T`）：打开 Drop D、降半音、DADGAD、Open G 或 4 弦贝斯谱时，调音器自动切换目标弦；
+- **YIN 高精度实时拾音**：自带中值滤波防抖指针表盘（±5 音分绿灯提示）与 `432 / 440 / 442 / 444 Hz` A4 标准音校准；
+- **点弦标准参考音**：内置温暖拨弦音色合成，无麦克风也能听音调弦；macOS 桌面包已配置原生麦克风权限说明。
 
-## 🚀 快速开始
+### 🎯 专业练琴工作流（v0.1 – v0.3）
+- **全格式本地解析**：拖拽或导入 `.gp` / `.gp5` / `.gpx` / `.gp4` / `.gp3` / `.tex` / `.musicxml`，全部本地渲染与合成播放；
+- **段落导航 & 难段书签**：自动提取谱面段落标记（`Intro / Chorus / Solo`）一键跳转或整段循环；拖拽任意小节可保存为**练琴书签**（记住区间与倍速）；
+- **按曲目自动记忆进度**：IndexedDB 自动记住每首曲子上次的倍速、缩放、选中音轨与混音状态；
+- **渐进提速练琴模式**：设置起始/目标速度、每次提速步长与循环遍数，每练完指定遍数自动提速；
+- **实时互动指板（Fretboard Visualizer）**：自适应 6 弦吉他 / 4 弦贝斯与变调夹，随播放实时高亮品位与音名；
+- **多音轨混音器 & 自定义音色库**：多轨同屏渲染、Solo/Mute、分轨音量与移调；内置轻量 `sonivox.sf2`，支持导入本地 `.sf2/.sf3` SoundFont；
+- **AlphaTex 在线编谱器 & 双语界面**：内置 AlphaTex 实时编谱器、护眼纸质/深色夜读原生配色、练琴防息屏（Wake Lock）、MIDI/PDF 导出以及一键 **简体中文 / English** 切换。
 
-### Web 版开发与构建
+### 💻 Tauri 2 轻量桌面端（v0.2）
+- **极简体积**：macOS `.dmg` 安装包仅约 **6.2 MB**；
+- **系统文件关联**：注册 `.gp / .gp3 / .gp4 / .gp5 / .gpx / .tex / .musicxml`，支持在 Finder / 资源管理器双击直开；
+- **本地曲谱目录浏览器**：关联本机曲谱文件夹，由 Rust 原生递归扫描所有吉他谱，重启自动恢复上次目录。
+
+---
+
+## 🛠 技术栈 / Tech Stack
+
+- **Frontend**: React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Zustand + Dexie.js (IndexedDB)
+- **Score Rendering & Synth**: [`@coderline/alphatab`](https://alphatab.net/) + `@coderline/alphatab-vite` (MPL-2.0)
+- **Real-time Audio DSP**: Custom Web Audio `AudioWorklet` (Stereo WSOLA Time-Stretcher & Pitch Shifter) + YIN Fundamental Frequency Estimator
+- **Desktop Shell**: Tauri 2 (Rust + `@tauri-apps/plugin-dialog`)
+- **Offline PWA**: `vite-plugin-pwa` (auto-disabled during Tauri desktop bundling)
+
+---
+
+## 🚀 快速开始 / Quick Start
+
+### Web / PWA 开发
 
 ```bash
-# 安装依赖
 npm install
-
-# 启动本地 Web 开发服务器
-npm run dev
-
-# 类型检查
-npm run typecheck
-
-# 生产构建（Web + PWA）
-npm run build
+npm run dev          # 启动本地开发服务器
+npm run typecheck    # TypeScript 类型检查
+npm run build        # 生产构建（Web + PWA）
 ```
 
 ### Tauri 2 桌面端开发与打包
 
-前置要求：已安装 [Rust 工具链](https://rustup.rs/) 及系统原生编译工具（macOS 需 Xcode Command Line Tools）。
+前置条件：[Rust 工具链](https://rustup.rs/) 与系统原生编译工具（macOS 需 Xcode Command Line Tools）。
 
 ```bash
-# 启动桌面端热重载开发窗口
-npm run tauri:dev
-
-# 打包当前平台原生安装包（macOS 生成 .app 与 .dmg，Windows 生成 .msi/.exe，Linux 生成 .deb/.AppImage）
-npm run tauri:build
+npm run tauri:dev            # 启动桌面端热重载窗口
+npm run tauri:build          # 打包当前平台原生安装包
 
 # macOS 若遇到 Finder AppleScript 权限超时，可加 CI=true 跳过 DMG 窗口样式脚本：
 CI=true npm run tauri:build
 ```
 
-打包产物位于 `src-tauri/target/release/bundle/`。
+跨平台 CI 自动发布：推送 `v*` 标签触发 [`.github/workflows/release-desktop.yml`](.github/workflows/release-desktop.yml) 自动构建 macOS / Windows / Linux 产物。
 
-### 跨平台自动发布（GitHub Actions）
+---
 
-项目已内置 [`.github/workflows/release-desktop.yml`](.github/workflows/release-desktop.yml)，推送 `v*` 标签即可在 GitHub Actions 自动构建 macOS（Apple Silicon + Intel）、Windows 与 Linux 安装包并创建 Draft Release：
+## ⌨️ 快捷键 / Shortcuts
 
-```bash
-git tag v0.2.0
-git push origin v0.2.0
-```
-
-## ⌨️ 常用快捷键
-
-| 快捷键 | 功能 |
+| 快捷键 | 功能 / Action |
 | :--- | :--- |
-| `Space` | 播放 / 暂停 |
-| `Esc` | 清除 A-B 选区或停止播放 |
-| `←` / `→` | 快退 / 快进 5 秒 |
-| `-` / `+` | 减速 / 加速 5% |
-| `L` | 循环播放开关 |
-| `M` | 节拍器开关 |
-| `C` | 预备拍开关 |
-| `F` | 显示 / 隐藏实时指板 |
-| `T` | 打开 / 关闭随谱智能调音器 |
+| `Space` | 播放 / 暂停 (Play / Pause) |
+| `Esc` | 清除 A-B 选区或停止播放 (Clear range / Stop) |
+| `←` / `→` | 快退 / 快进 5 秒 (Seek ±5s) |
+| `-` / `+` | 减速 / 加速 5% (Speed ±5%) |
+| `L` | 循环播放开关 (Toggle Loop) |
+| `M` | 节拍器开关 (Toggle Metronome) |
+| `C` | 预备拍开关 (Toggle Count-In) |
+| `F` | 显示 / 隐藏实时指板 (Toggle Fretboard) |
+| `T` | 打开 / 关闭智能调音器 (Toggle Tuner) |
+| `B` | 显示 / 隐藏伴奏同步面板 (Toggle Backing Track Panel) |
 
-## ⚖️ 版权与合规说明
+---
 
-- 本仓库**不包含任何受版权保护的第三方商业曲谱**，内置的 4 首演示曲谱均为无版权原创练习曲（CC0）。
-- 所有用户导入或关联目录中的 `.gp` / `.gtp` / `.sf2` 文件均只在本地处理，不会上传至外部服务器。
-- **商标声明**：`Guitar Pro` 为 Arobas Music 的注册商标，本项目为独立开源工具，与 Arobas Music 无任何官方隶属或授权关系。
-- **开源协议**：本项目源代码采用 [MIT License](./LICENSE) 开源；核心乐谱渲染与播放引擎依赖 `@coderline/alphatab`（采用 MPL-2.0 协议）。
+## ⚖️ 版权与合规说明 / Copyright & Legal Notice
+
+- 本仓库**不包含任何受版权保护的第三方商业曲谱**，内置的 4 首演示曲谱均为无版权原创练习曲（CC0），一键生成的演示伴奏带由代码实时合成（CC0）。
+- 所有用户导入的 `.gp` / `.gtp` / `.sf2` / 本地伴奏音频文件均仅在本地设备中解析与缓存，不上传任何服务器。
+- **商标声明 / Trademark**：`Guitar Pro` 为 Arobas Music 的注册商标，本项目为独立开源社区工具，与 Arobas Music 无任何官方隶属或授权关系。
+- **开源协议 / License**：本项目源代码采用 [MIT License](./LICENSE) 开源；核心乐谱解析与渲染引擎依赖 `@coderline/alphatab`（采用 MPL-2.0 协议）。

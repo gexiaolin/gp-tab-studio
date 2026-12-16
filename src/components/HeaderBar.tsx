@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  AudioWaveform,
   Code2,
   Eye,
   FolderOpen,
@@ -48,6 +49,8 @@ export function HeaderBar({
   const showLibrary = useStudioStore((s) => s.showLibrary);
   const showMixer = useStudioStore((s) => s.showMixer);
   const showFretboard = useStudioStore((s) => s.showFretboard);
+  const showBackingPanel = useStudioStore((s) => s.showBackingPanel);
+  const backingLoaded = useStudioStore((s) => s.backingTrack.loaded);
   const showTunerModal = useStudioStore((s) => s.showTunerModal);
   const zoom = useStudioStore((s) => s.zoom);
   const layoutMode = useStudioStore((s) => s.layoutMode);
@@ -57,6 +60,7 @@ export function HeaderBar({
   const toggleLibrary = useStudioStore((s) => s.toggleLibrary);
   const toggleMixer = useStudioStore((s) => s.toggleMixer);
   const toggleFretboard = useStudioStore((s) => s.toggleFretboard);
+  const toggleBackingPanel = useStudioStore((s) => s.toggleBackingPanel);
   const setZoom = useStudioStore((s) => s.setZoom);
   const setLayoutMode = useStudioStore((s) => s.setLayoutMode);
   const setNotationProfile = useStudioStore((s) => s.setNotationProfile);
@@ -150,6 +154,24 @@ export function HeaderBar({
         >
           <FolderOpen className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{t.importTab}</span>
+        </button>
+
+        {/* Backing Track Sync Button */}
+        <button
+          type="button"
+          onClick={toggleBackingPanel}
+          title={t.backingTrackTooltip}
+          className={`relative flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+            showBackingPanel || backingLoaded
+              ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+              : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
+          }`}
+        >
+          <AudioWaveform className="h-3.5 w-3.5 text-sky-400" />
+          <span className="hidden lg:inline">{t.backingTrack}</span>
+          {backingLoaded && (
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+          )}
         </button>
 
         {/* Smart Score-Aware Tuner Button */}

@@ -774,6 +774,8 @@ export function useAlphaTab(
         store.setCountInVolume(store.countInVolume > 0 ? 0 : 1);
       } else if (e.key === 'f' || e.key === 'F') {
         store.toggleFretboard();
+      } else if (e.key === 'b' || e.key === 'B') {
+        store.toggleBackingPanel();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         seekToTime(Math.max(0, store.currentTimeMs - 5000));

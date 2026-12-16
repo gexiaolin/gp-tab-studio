@@ -1,0 +1,460 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AudioWaveform,
+  Headphones,
+  Loader2,
+  Music2,
+  Sparkles,
+  Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { useI18n } from '@/i18n/useI18n';
+import { useStudioStore } from '@/store/useStudioStore';
+import { formatTimeMs } from '@/utils/music';
+
+interface BackingTrackPanelProps {
+  onImportAudioFile: (file: File) => Promise<void>;
+  onGenerateDemoTrack: () => Promise<void>;
+  onRemoveBackingTrack: () => Promise<void>;
+  onUpdateBackingParams: (
+    patch: Partial<{
+      offsetMs: number;
+      syncRatio: number;
+      pitchSemitones: number;
+      volume: number;
+      enabled: boolean;
+    }>
+  ) => void;
+  onToggleBackingOnlyAudio: () => void;
+  onSeekScoreTime: (timeMs: number) => void;
+}
+
+export function BackingTrackPanel({
+  onImportAudioFile,
+  onGenerateDemoTrack,
+  onRemoveBackingTrack,
+  onUpdateBackingParams,
+  onToggleBackingOnlyAudio,
+  onSeekScoreTime,
+}: BackingTrackPanelProps) {
+  const { t } = useI18n();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  const showBackingPanel = useStudioStore((s) => s.showBackingPanel);
+  const toggleBackingPanel = useStudioStore((s) => s.toggleBackingPanel);
+  const backing = useStudioStore((s) => s.backingTrack);
+  const currentTimeMs = useStudioStore((s) => s.currentTimeMs);
+  const playbackSpeed = useStudioStore((s) => s.playbackSpeed);
+  const masterVolume = useStudioStore((s) => s.masterVolume);
+
+  const isWsolaActive =
+    Math.abs(playbackSpeed * backing.syncRatio - 1.0) >= 0.003 || backing.pitchSemitones !== 0;
+
+  // Render Studio Waveform Canvas with synchronized live playhead
+  useEffect(() => {
+    if (!showBackingPanel || !backing.loaded || backing.peaks.length === 0) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const drawWaveform = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const width = canvas.clientWidth || 640;
+      const height = canvas.clientHeight || 44;
+      if (
+        canvas.width !== Math.floor(width * dpr) ||
+        canvas.height !== Math.floor(height * dpr)
+      ) {
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+      }
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+
+      const peaks = backing.peaks;
+      const audioPosMs = currentTimeMs * backing.syncRatio + backing.offsetMs;
+      const progress =
+        backing.durationMs > 0
+          ? Math.max(0, Math.min(1, audioPosMs / backing.durationMs))
+          : 0;
+      const offsetStartNorm =
+        backing.durationMs > 0
+          ? Math.max(0, Math.min(1, backing.offsetMs / backing.durationMs))
+          : 0;
+
+      // Shade pre-offset lead-in area if offsetMs > 0
+      if (offsetStartNorm > 0) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.fillRect(0, 0, offsetStartNorm * width, height);
+      }
+
+      const barGap = width / peaks.length;
+      const barWidth = Math.max(1.2, barGap * 0.68);
+      const midY = height / 2;
+
+      for (let i = 0; i < peaks.length; i += 1) {
+        const normX = i / peaks.length;
+        const amp = Math.max(0.08, peaks[i]);
+        const barH = amp * (height - 8);
+        const x = i * barGap;
+        const y = midY - barH / 2;
+
+        if (!backing.enabled) {
+          ctx.fillStyle = 'rgba(100, 116, 139, 0.35)';
+        } else if (normX <= progress) {
+          ctx.fillStyle = '#38bdf8';
+        } else {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.32)';
+        }
+        ctx.fillRect(x, y, barWidth, barH);
+      }
+
+      // Offset marker line (Bar 1 alignment point)
+      if (offsetStartNorm > 0 && offsetStartNorm < 1) {
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(offsetStartNorm * width, 0);
+        ctx.lineTo(offsetStartNorm * width, height);
+        ctx.stroke();
+      }
+
+      // Live Playhead line
+      const headX = progress * width;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(headX, 0);
+      ctx.lineTo(headX, height);
+      ctx.stroke();
+
+      ctx.restore();
+    };
+
+    drawWaveform();
+    const ro = new ResizeObserver(drawWaveform);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [
+    showBackingPanel,
+    backing.loaded,
+    backing.peaks,
+    backing.durationMs,
+    backing.offsetMs,
+    backing.syncRatio,
+    backing.enabled,
+    currentTimeMs,
+  ]);
+
+  if (!showBackingPanel) return null;
+
+  const isBackingOnly = masterVolume <= 0.02;
+
+  return (
+    <section
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOver(true);
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) void onImportAudioFile(file);
+      }}
+      className={`shrink-0 border-t border-white/10 bg-[#101521] px-4 py-2.5 select-none transition ${
+        isDragOver ? 'ring-2 ring-inset ring-sky-400/70' : ''
+      }`}
+    >
+      <input
+        ref={inputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.aac"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            void onImportAudioFile(file);
+            e.target.value = '';
+          }
+        }}
+      />
+
+      {/* Top Row */}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-400">
+            <AudioWaveform className="h-3.5 w-3.5" />
+            <span>{t.backingPanelTitle}</span>
+          </div>
+
+          {backing.loaded && (
+            <>
+              <span className="max-w-[200px] truncate rounded bg-white/5 px-2 py-0.5 text-[11px] text-zinc-200">
+                {backing.fileName}
+              </span>
+              <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
+                {formatTimeMs(backing.durationMs)}
+              </span>
+              <span
+                className={`hidden rounded-full border px-2 py-0.5 text-[10px] font-medium md:inline-flex ${
+                  isWsolaActive
+                    ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                    : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                }`}
+              >
+                {isWsolaActive ? t.backingBadgeWsola : t.backingBadgePassthrough}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {backing.loaded && (
+            <>
+              <button
+                type="button"
+                onClick={onToggleBackingOnlyAudio}
+                className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                  isBackingOnly
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                    : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                <Headphones className="h-3 w-3" />
+                <span>{isBackingOnly ? t.backingOnlyAudio : t.backingBlendMode}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                title={t.backingReplace}
+                className="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-zinc-300 transition hover:bg-white/10"
+              >
+                {t.backingReplace}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void onRemoveBackingTrack()}
+                title={t.backingRemove}
+                className="rounded-md border border-white/10 bg-white/5 p-1 text-zinc-400 transition hover:bg-rose-500/15 hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleBackingPanel}
+            title={t.backingClose}
+            className="rounded p-1 text-zinc-400 transition hover:bg-white/10 hover:text-zinc-200"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Body: Decoding / Empty / Loaded Waveform & Controls */}
+      {backing.isDecoding ? (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#0b0f18] py-4 text-xs text-zinc-300">
+          <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+          <span>{t.backingDecoding}</span>
+        </div>
+      ) : !backing.loaded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-4 py-3">
+          <div className="flex items-center gap-2.5 text-xs text-zinc-400">
+            <Music2 className="h-4 w-4 shrink-0 text-sky-400" />
+            <span>{t.backingDropHint}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-sky-400"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {t.backingImportAudio}
+            </button>
+            <button
+              type="button"
+              onClick={() => void onGenerateDemoTrack()}
+              className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+              {t.backingGenerateDemo}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {/* Interactive Waveform Canvas */}
+          <div className="relative overflow-hidden rounded-lg border border-white/10 bg-[#0b0f18] px-2 py-1">
+            <canvas
+              ref={canvasRef}
+              onClick={(e) => {
+                if (backing.durationMs <= 0) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                const clickedAudioMs = ratio * backing.durationMs;
+                const targetScoreMs = Math.max(
+                  0,
+                  (clickedAudioMs - backing.offsetMs) / Math.max(0.1, backing.syncRatio)
+                );
+                onSeekScoreTime(targetScoreMs);
+              }}
+              className="h-11 w-full cursor-pointer"
+            />
+          </div>
+
+          {/* Sync, Pitch Shift, Ratio & Volume Controls Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            {/* Backing Enable + Volume */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ enabled: !backing.enabled })}
+                className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                  backing.enabled
+                    ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                    : 'border-white/10 bg-white/5 text-zinc-500'
+                }`}
+              >
+                {backing.enabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                )}
+                <span>{backing.enabled ? t.backingEnabled : t.backingMuted}</span>
+              </button>
+
+              <input
+                type="range"
+                aria-label={t.backingVolume}
+                min={0}
+                max={1.5}
+                step={0.05}
+                value={backing.volume}
+                onChange={(e) => onUpdateBackingParams({ volume: Number(e.target.value) })}
+                className="studio-slider w-24"
+              />
+              <span className="w-9 font-mono text-[11px] text-zinc-400">
+                {Math.round(backing.volume * 100)}%
+              </span>
+            </div>
+
+            {/* Pitch Shift (-6 to +6 semitones) */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-zinc-400">{t.backingPitch}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateBackingParams({ pitchSemitones: backing.pitchSemitones - 1 })
+                }
+                className="h-6 w-6 rounded border border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
+              >
+                -
+              </button>
+              <span
+                className={`w-10 text-center font-mono text-[11px] font-semibold ${
+                  backing.pitchSemitones !== 0 ? 'text-sky-300' : 'text-zinc-300'
+                }`}
+              >
+                {backing.pitchSemitones > 0
+                  ? `+${backing.pitchSemitones}st`
+                  : `${backing.pitchSemitones}st`}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateBackingParams({ pitchSemitones: backing.pitchSemitones + 1 })
+                }
+                className="h-6 w-6 rounded border border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
+              >
+                +
+              </button>
+            </div>
+
+            {/* Sync Offset (ms) */}
+            <div className="flex items-center gap-1">
+              <span className="mr-0.5 text-[11px] text-zinc-400">{t.backingOffset}</span>
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ offsetMs: backing.offsetMs - 50 })}
+                className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-white/10"
+              >
+                -50
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ offsetMs: backing.offsetMs - 10 })}
+                className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-white/10"
+              >
+                -10
+              </button>
+              <span className="w-16 text-center font-mono text-[11px] text-amber-300">
+                {backing.offsetMs >= 0 ? `+${backing.offsetMs}` : backing.offsetMs}ms
+              </span>
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ offsetMs: backing.offsetMs + 10 })}
+                className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-white/10"
+              >
+                +10
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ offsetMs: backing.offsetMs + 50 })}
+                className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-white/10"
+              >
+                +50
+              </button>
+              {backing.offsetMs !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateBackingParams({ offsetMs: 0 })}
+                  className="ml-0.5 text-[10px] text-zinc-500 underline hover:text-zinc-200"
+                >
+                  {t.backingReset}
+                </button>
+              )}
+            </div>
+
+            {/* Fine Tempo Sync Ratio */}
+            <div className="hidden items-center gap-1 xl:flex">
+              <span className="text-[11px] text-zinc-400">{t.backingRatio}</span>
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ syncRatio: backing.syncRatio - 0.005 })}
+                className="h-6 w-6 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+              >
+                -
+              </button>
+              <span className="w-12 text-center font-mono text-[11px] text-zinc-300">
+                {backing.syncRatio.toFixed(3)}x
+              </span>
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ syncRatio: backing.syncRatio + 0.005 })}
+                className="h-6 w-6 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+              >
+                +
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

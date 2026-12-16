@@ -19,6 +19,7 @@ export function ShortcutsModal() {
     { key: 'C', desc: t.shortcutCountIn },
     { key: 'F', desc: t.shortcutFretboard },
     { key: 'T', desc: t.shortcutTuner },
+    { key: 'B', desc: t.shortcutBacking },
   ];
 
   return (

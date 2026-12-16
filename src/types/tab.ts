@@ -110,3 +110,30 @@ export interface SpeedTrainerConfig {
   loopsPerStep: number; // e.g. 2
   completedLoopsInStep: number;
 }
+
+export interface StoredBackingTrack {
+  tabId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  data: ArrayBuffer;
+  offsetMs: number;
+  syncRatio: number; // 0.90 to 1.10
+  pitchSemitones: number; // -6 to +6
+  volume: number; // 0 to 1.5
+  enabled: boolean;
+  createdAt: number;
+}
+
+export interface BackingTrackUiState {
+  loaded: boolean;
+  isDecoding: boolean;
+  fileName: string;
+  durationMs: number;
+  peaks: number[];
+  offsetMs: number;
+  syncRatio: number;
+  pitchSemitones: number;
+  volume: number;
+  enabled: boolean;
+}

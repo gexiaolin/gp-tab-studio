@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   PracticeBookmark,
+  StoredBackingTrack,
   StoredSoundFont,
   StoredTab,
   TabPreferences,
@@ -11,6 +12,7 @@ class GpTabStudioDatabase extends Dexie {
   soundfonts!: Table<StoredSoundFont, string>;
   bookmarks!: Table<PracticeBookmark, string>;
   tabPrefs!: Table<TabPreferences, string>;
+  backingTracks!: Table<StoredBackingTrack, string>;
 
   constructor() {
     super('gp-tab-studio-db');
@@ -23,6 +25,13 @@ class GpTabStudioDatabase extends Dexie {
       soundfonts: 'id, name, createdAt',
       bookmarks: 'id, tabId, createdAt',
       tabPrefs: 'tabId, updatedAt',
+    });
+    this.version(3).stores({
+      tabs: 'id, title, artist, format, favorite, createdAt, lastOpenedAt',
+      soundfonts: 'id, name, createdAt',
+      bookmarks: 'id, tabId, createdAt',
+      tabPrefs: 'tabId, updatedAt',
+      backingTracks: 'tabId, createdAt',
     });
   }
 }
@@ -38,11 +47,16 @@ export async function listLocalTabs(): Promise<StoredTab[]> {
 }
 
 export async function deleteLocalTab(id: string): Promise<void> {
-  await db.transaction('rw', db.tabs, db.bookmarks, db.tabPrefs, async () => {
-    await db.tabs.delete(id);
-    await db.bookmarks.where('tabId').equals(id).delete();
-    await db.tabPrefs.delete(id);
-  });
+  await db.transaction(
+    'rw',
+    [db.tabs, db.bookmarks, db.tabPrefs, db.backingTracks],
+    async () => {
+      await db.tabs.delete(id);
+      await db.bookmarks.where('tabId').equals(id).delete();
+      await db.tabPrefs.delete(id);
+      await db.backingTracks.delete(id);
+    }
+  );
 }
 
 export async function toggleTabFavorite(id: string): Promise<boolean> {
@@ -96,4 +110,29 @@ export async function getTabPreferences(tabId: string): Promise<TabPreferences |
 
 export async function saveTabPreferences(prefs: TabPreferences): Promise<void> {
   await db.tabPrefs.put(prefs);
+}
+
+export async function getBackingTrackForTab(
+  tabId: string
+): Promise<StoredBackingTrack | undefined> {
+  return db.backingTracks.get(tabId);
+}
+
+export async function saveBackingTrack(record: StoredBackingTrack): Promise<void> {
+  await db.backingTracks.put(record);
+}
+
+export async function updateBackingTrackMeta(
+  tabId: string,
+  patch: Partial<
+    Pick<StoredBackingTrack, 'offsetMs' | 'syncRatio' | 'pitchSemitones' | 'volume' | 'enabled'>
+  >
+): Promise<void> {
+  const existing = await db.backingTracks.get(tabId);
+  if (!existing) return;
+  await db.backingTracks.update(tabId, patch);
+}
+
+export async function deleteBackingTrackForTab(tabId: string): Promise<void> {
+  await db.backingTracks.delete(tabId);
 }

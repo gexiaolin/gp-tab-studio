@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   ActiveNote,
+  BackingTrackUiState,
   Locale,
   NotationProfile,
   PracticeBookmark,
@@ -61,6 +62,9 @@ interface StudioState {
   // Progressive A-B Speed Trainer
   speedTrainer: SpeedTrainerConfig;
 
+  // Synchronized Backing Track (WSOLA AudioWorklet)
+  backingTrack: BackingTrackUiState;
+
   // Tracks & active notes for Fretboard
   tracks: TrackItem[];
   activeNotes: ActiveNote[];
@@ -74,6 +78,7 @@ interface StudioState {
   showLibrary: boolean;
   showMixer: boolean;
   showFretboard: boolean;
+  showBackingPanel: boolean;
   showAlphaTexModal: boolean;
   showShortcutsModal: boolean;
   showTunerModal: boolean;
@@ -123,6 +128,8 @@ interface StudioState {
   }) => void;
 
   updateSpeedTrainer: (patch: Partial<SpeedTrainerConfig>) => void;
+  setBackingTrack: (patch: Partial<BackingTrackUiState>) => void;
+  resetBackingTrack: () => void;
 
   setTracks: (tracks: TrackItem[]) => void;
   updateTrack: (index: number, patch: Partial<TrackItem>) => void;
@@ -136,10 +143,25 @@ interface StudioState {
   toggleLibrary: () => void;
   toggleMixer: () => void;
   toggleFretboard: () => void;
+  toggleBackingPanel: () => void;
+  setShowBackingPanel: (open: boolean) => void;
   setShowAlphaTexModal: (open: boolean) => void;
   setShowShortcutsModal: (open: boolean) => void;
   setShowTunerModal: (open: boolean) => void;
 }
+
+const EMPTY_BACKING_TRACK: BackingTrackUiState = {
+  loaded: false,
+  isDecoding: false,
+  fileName: '',
+  durationMs: 0,
+  peaks: [],
+  offsetMs: 0,
+  syncRatio: 1.0,
+  pitchSemitones: 0,
+  volume: 0.85,
+  enabled: true,
+};
 
 export const useStudioStore = create<StudioState>((set) => ({
   locale: detectInitialLocale(),
@@ -188,6 +210,8 @@ export const useStudioStore = create<StudioState>((set) => ({
     completedLoopsInStep: 0,
   },
 
+  backingTrack: { ...EMPTY_BACKING_TRACK },
+
   tracks: [],
   activeNotes: [],
   fretboardTrackIndex: 0,
@@ -199,6 +223,7 @@ export const useStudioStore = create<StudioState>((set) => ({
   showLibrary: typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
   showMixer: false,
   showFretboard: true,
+  showBackingPanel: false,
   showAlphaTexModal: false,
   showShortcutsModal: false,
   showTunerModal: false,
@@ -285,6 +310,11 @@ export const useStudioStore = create<StudioState>((set) => ({
     set((state) => ({
       speedTrainer: { ...state.speedTrainer, ...patch },
     })),
+  setBackingTrack: (patch) =>
+    set((state) => ({
+      backingTrack: { ...state.backingTrack, ...patch },
+    })),
+  resetBackingTrack: () => set({ backingTrack: { ...EMPTY_BACKING_TRACK } }),
 
   setTracks: (tracks) => set({ tracks }),
   updateTrack: (index, patch) =>
@@ -301,6 +331,8 @@ export const useStudioStore = create<StudioState>((set) => ({
   toggleLibrary: () => set((state) => ({ showLibrary: !state.showLibrary })),
   toggleMixer: () => set((state) => ({ showMixer: !state.showMixer })),
   toggleFretboard: () => set((state) => ({ showFretboard: !state.showFretboard })),
+  toggleBackingPanel: () => set((state) => ({ showBackingPanel: !state.showBackingPanel })),
+  setShowBackingPanel: (showBackingPanel) => set({ showBackingPanel }),
   setShowAlphaTexModal: (showAlphaTexModal) => set({ showAlphaTexModal }),
   setShowShortcutsModal: (showShortcutsModal) => set({ showShortcutsModal }),
   setShowTunerModal: (showTunerModal) => set({ showTunerModal }),

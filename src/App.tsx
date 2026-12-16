@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlphaTexModal } from '@/components/AlphaTexModal';
+import { BackingTrackPanel } from '@/components/BackingTrackPanel';
 import { FretboardVisualizer } from '@/components/FretboardVisualizer';
 import { HeaderBar } from '@/components/HeaderBar';
 import { LibrarySidebar } from '@/components/LibrarySidebar';
@@ -22,6 +23,7 @@ import {
   toggleTabFavorite,
 } from '@/db/libraryDb';
 import { useAlphaTab } from '@/hooks/useAlphaTab';
+import { useBackingTrack } from '@/hooks/useBackingTrack';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { translations } from '@/i18n/translations';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -84,6 +86,7 @@ export default function App() {
   const controller = useAlphaTab(scoreContainerRef, scoreScrollRef, {
     onPrefsRestored: handlePrefsRestored,
   });
+  const backingController = useBackingTrack(showToast);
   const wakeLock = useWakeLock();
 
   const refreshLocalTabs = useCallback(async () => {
@@ -577,6 +580,14 @@ export default function App() {
             onSaveBookmark={handleSaveBookmark}
             onApplyBookmark={handleApplyBookmark}
             onDeleteBookmark={handleDeleteBookmark}
+          />
+          <BackingTrackPanel
+            onImportAudioFile={backingController.importAudioFile}
+            onGenerateDemoTrack={backingController.generateDemoTrack}
+            onRemoveBackingTrack={backingController.removeBackingTrack}
+            onUpdateBackingParams={backingController.updateBackingParams}
+            onToggleBackingOnlyAudio={backingController.toggleBackingOnlyAudio}
+            onSeekScoreTime={controller.seekToTime}
           />
           <FretboardVisualizer />
         </div>
