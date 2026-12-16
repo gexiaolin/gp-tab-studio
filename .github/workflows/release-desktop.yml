@@ -72,6 +72,7 @@ jobs:
             Local-first, open-source Guitar Pro (`.gp3` / `.gp4` / `.gp5` / `.gpx` / `.gp`), MusicXML, and AlphaTex tab viewer, player, and practice studio.
 
             ### Highlights
+            - **Rust WASM (SIMD128) AudioWorklet + PLL Soft-Sync (`v1.0.1`)**: Zero-GC Rust WebAssembly SIMD128 WSOLA time-stretching & pitch shifting (~0.01 ms/quantum), smooth PLL drift tracking + click-free crossfades, GPU playhead overlay, and background Web Worker Score-Aware Smart Accompaniment (Capo/repeat-aware Ballad Cajon, Folk Rimshot, Pop Rock & Strings/Bass).
             - **Built-in Guitar Amp Simulator & BPM-Synced Pedalboard (`P`)**: Full 5-unit Web Audio DSP chain (Tube Overdrive → Clean/Crunch/Lead Amp + 3-Band EQ → Built-in 1×12/4×12 & Custom `.wav` Cabinet IR Convolver → **BPM-Synced Stereo Delay** locked to `scoreTempo × playbackSpeed` → Studio Hall Reverb), live guitar interface monitoring that stays active while reading tabs, plus a built-in Clean DI Guitar Test Riff.
             - **Web MIDI Footswitch & Pedal Controller**: Hands-free control with USB/Bluetooth MIDI pedals (M-VAVE Chocolate defaults included), 1-click MIDI Learn across 8 studio actions (including Wait Mode Next Beat & Amp toggle), hot-plug detection, live MIDI signal monitor, and virtual test triggers.
             - **Local Audio / MIDI to Guitar Tab + Viterbi DP Fingering Solver**: Transcribe `.mid` files or local solo guitar audio offline and compute ergonomic guitar fret/string fingerings (or re-finger any active score to open/mid/high positions).

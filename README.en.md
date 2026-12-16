@@ -16,6 +16,11 @@
 
 ## ✨ Highlights
 
+### ⚡ Rust WASM (SIMD128) Real-Time Audio Engine + Score-Aware Smart Accompaniment (`v1.0.1`)
+- **Zero-GC Rust WASM SIMD128 WSOLA + PLL Soft-Lock Sync**: Moves real-time WSOLA cross-correlation and Hann overlap-add inside `AudioWorklet` into a zero-dependency Rust WebAssembly crate (`crates/dsp-wasm` with `simd128` vectorization, ~`0.01 ms` avg per 128-sample quantum), replacing hard buffer resets with **imperceptible PLL rate-nudging + click-free crossfade jumps** for stutter-free backing playback;
+- **Off-Main-Thread Score-Aware Smart Accompaniment**: Expands repeats/endings via `alphaTab`'s timeline, detects pickup rests and Capo-adjusted harmonies, and synthesizes **Ballad Cajon / Folk Rimshot / Pop Rock / Strings & Bass** inside a background Web Worker running Rust WASM with zero UI blocking;
+- **GPU Playhead Overlay & One-Click Backing Toggle**: Static cached waveform canvas with GPU-composited playhead line, plus clicking the header Backing button while open immediately turns off backing audio and closes the panel.
+
 ### ⚡ Built-in Guitar Amp & BPM-Synced Pedalboard + Web MIDI Footswitch (`v1.0.0`)
 - **Zero-Latency Web Audio Guitar Amp & Stompbox Chain (Shortcut `P`)**:
   - Full 5-unit modular signal chain: **Tube Drive Overdrive** (720 Hz mid-hump asymmetric soft clipping) → **Clean / Crunch / Lead Amp Head + 3-Band EQ** → **Cabinet IR Convolver** (built-in 1×12 Open Twin / 4×12 Vintage Rock / 4×12 Tight Metal, plus **custom `.wav` Cabinet IR upload**) → **BPM-Synced Stereo Delay** → **Studio Hall Reverb**;
@@ -73,7 +78,7 @@
 
 - **Frontend**: React 19 + TypeScript 5.8 + Vite 6 + Tailwind CSS v4 + Zustand + Dexie.js (IndexedDB)
 - **Score Rendering & Synth**: [`@coderline/alphatab`](https://alphatab.net/) + `@coderline/alphatab-vite` (MPL-2.0)
-- **Real-Time Audio & MIDI DSP**: Custom Web Audio `AudioWorklet` (Stereo WSOLA Time-Stretcher & Pitch Shifter), Guitar Amp + Cabinet IR Convolver + BPM-Synced Delay Pedalboard, YIN Pitch Detector, and Web MIDI API Controller
+- **Real-Time Audio & MIDI DSP**: Rust WebAssembly (`wasm32-unknown-unknown` + `SIMD128`) WSOLA Time-Stretcher & PLL Clock Sync inside `AudioWorklet`, Web Worker Score-Aware Accompaniment Synth, Guitar Amp + Cabinet IR Convolver + BPM-Synced Delay Pedalboard, YIN Pitch Detector, and Web MIDI API Controller
 - **Desktop Shell**: Tauri 2 (Rust + `@tauri-apps/plugin-dialog`)
 - **Offline PWA**: `vite-plugin-pwa` (auto-disabled during Tauri desktop bundling)
 

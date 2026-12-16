@@ -186,6 +186,7 @@ const EMPTY_BACKING_TRACK: BackingTrackUiState = {
   volume: 0.85,
   enabled: true,
   generatedStyle: null,
+  dspEngine: null,
 };
 
 export const useStudioStore = create<StudioState>((set) => ({

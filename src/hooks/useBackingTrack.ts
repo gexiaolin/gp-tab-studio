@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { model } from '@coderline/alphatab';
 import { BackingTrackEngine } from '@/audio/backingTrackEngine';
+import { fetchDspWasmBytes } from '@/audio/dspWasmLoader';
 import {
   buildFallbackBlueprint,
   extractAccompanimentBlueprint,
   renderSmartAccompanimentWav,
   type ResolvedBackingStyle,
+  type ScoreAccompanimentBlueprint,
 } from '@/audio/smartBackingGenerator';
 import {
   deleteBackingTrackForTab,
@@ -46,8 +48,12 @@ export function useBackingTrack(
   getActiveScore: () => model.Score | null
 ): BackingTrackController {
   const engineRef = useRef<BackingTrackEngine | null>(null);
+  const synthWorkerRef = useRef<Worker | null>(null);
+  const workerReqIdRef = useRef<number>(0);
   const prevMasterVolumeRef = useRef<number>(0.9);
   const lastSyncCheckRef = useRef<number>(0);
+  const lastOffsetRef = useRef<number>(0);
+  const lastSyncRatioRef = useRef<number>(1.0);
 
   const activeTabId = useStudioStore((s) => s.activeTab.id);
   const isPlaying = useStudioStore((s) => s.isPlaying);
@@ -62,6 +68,8 @@ export function useBackingTrack(
     return () => {
       engine.destroy();
       engineRef.current = null;
+      synthWorkerRef.current?.terminate();
+      synthWorkerRef.current = null;
     };
   }, []);
 
@@ -109,6 +117,7 @@ export function useBackingTrack(
           isDecoding: false,
           durationMs: meta.durationMs,
           peaks: meta.peaks,
+          dspEngine: meta.dspEngine,
         });
       } catch {
         if (!cancelled) {
@@ -145,7 +154,8 @@ export function useBackingTrack(
     }
 
     const now = performance.now();
-    if (now - lastSyncCheckRef.current > 120) {
+    // PLL soft-lock inside Rust WASM smoothly tracks subtle drift without resetting audio
+    if (now - lastSyncCheckRef.current > 220) {
       lastSyncCheckRef.current = now;
       engine.syncToScoreTime(currentTimeMs);
     }
@@ -163,8 +173,15 @@ export function useBackingTrack(
       volume: backingTrack.volume,
       enabled: backingTrack.enabled,
     });
-    if (backingTrack.loaded && isPlaying) {
-      engine.syncToScoreTime(useStudioStore.getState().currentTimeMs);
+
+    const timingChanged =
+      backingTrack.offsetMs !== lastOffsetRef.current ||
+      backingTrack.syncRatio !== lastSyncRatioRef.current;
+    lastOffsetRef.current = backingTrack.offsetMs;
+    lastSyncRatioRef.current = backingTrack.syncRatio;
+
+    if (backingTrack.loaded && isPlaying && timingChanged) {
+      engine.seekToScoreTime(useStudioStore.getState().currentTimeMs);
     }
   }, [
     playbackSpeed,
@@ -262,6 +279,7 @@ export function useBackingTrack(
           volume: 0.72,
           enabled: true,
           generatedStyle,
+          dspEngine: meta.dspEngine,
         });
 
         if (useStudioStore.getState().isPlaying) {
@@ -288,6 +306,64 @@ export function useBackingTrack(
     [loadRawBackingArrayBuffer]
   );
 
+  const renderBackingOffMainThread = useCallback(
+    async (
+      blueprint: ScoreAccompanimentBlueprint,
+      requestedStyle: BackingStyleId
+    ): Promise<{ wav: ArrayBuffer; resolvedStyle: ResolvedBackingStyle }> => {
+      if (typeof Worker === 'undefined') {
+        return renderSmartAccompanimentWav(blueprint, requestedStyle);
+      }
+      try {
+        if (!synthWorkerRef.current) {
+          synthWorkerRef.current = new Worker(
+            new URL('../audio/smartBackingWorker.ts', import.meta.url),
+            { type: 'module' }
+          );
+        }
+        const worker = synthWorkerRef.current;
+        const reqId = ++workerReqIdRef.current;
+        const wasmBytes = await fetchDspWasmBytes();
+
+        return await new Promise((resolve, reject) => {
+          const onMsg = (
+            evt: MessageEvent<{
+              id: number;
+              wav?: ArrayBuffer;
+              resolvedStyle?: ResolvedBackingStyle;
+              error?: string;
+            }>
+          ) => {
+            if (evt.data?.id !== reqId) return;
+            worker.removeEventListener('message', onMsg);
+            worker.removeEventListener('error', onErr);
+            if (evt.data.wav && evt.data.resolvedStyle) {
+              resolve({ wav: evt.data.wav, resolvedStyle: evt.data.resolvedStyle });
+            } else {
+              reject(new Error(evt.data.error || 'Worker synthesis failed'));
+            }
+          };
+          const onErr = (err: ErrorEvent) => {
+            worker.removeEventListener('message', onMsg);
+            worker.removeEventListener('error', onErr);
+            reject(new Error(err.message || 'Worker runtime error'));
+          };
+          worker.addEventListener('message', onMsg);
+          worker.addEventListener('error', onErr);
+          if (wasmBytes) {
+            worker.postMessage({ id: reqId, blueprint, requestedStyle, wasmBytes }, [wasmBytes]);
+          } else {
+            worker.postMessage({ id: reqId, blueprint, requestedStyle, wasmBytes: null });
+          }
+        });
+      } catch {
+        // Fallback to main-thread JS synthesis if Worker unavailable
+        return renderSmartAccompanimentWav(blueprint, requestedStyle);
+      }
+    },
+    []
+  );
+
   const generateDemoTrack = useCallback(
     async (requestedStyle: BackingStyleId = 'auto') => {
       const store = useStudioStore.getState();
@@ -295,15 +371,13 @@ export function useBackingTrack(
 
       store.setBackingTrack({ isDecoding: true });
 
-      // Yield one frame so the loading spinner renders cleanly before synthesis
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
-
       try {
         const blueprint = score
           ? extractAccompanimentBlueprint(score)
           : buildFallbackBlueprint(store.scoreTempo || 92, store.totalBars || 8);
 
-        const { wav, resolvedStyle } = renderSmartAccompanimentWav(blueprint, requestedStyle);
+        // Synthesize in background Web Worker using Rust WASM -> 0ms main-thread audio/UI block!
+        const { wav, resolvedStyle } = await renderBackingOffMainThread(blueprint, requestedStyle);
         const styleName = STYLE_LABELS[resolvedStyle][store.locale];
         const dict = translations[store.locale];
 
@@ -319,7 +393,7 @@ export function useBackingTrack(
         showToast(err instanceof Error ? `智能伴奏生成失败：${err.message}` : '智能伴奏生成失败');
       }
     },
-    [getActiveScore, loadRawBackingArrayBuffer, showToast]
+    [getActiveScore, loadRawBackingArrayBuffer, renderBackingOffMainThread, showToast]
   );
 
   const removeBackingTrack = useCallback(async () => {

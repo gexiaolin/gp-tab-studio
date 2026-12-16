@@ -1,7 +1,7 @@
 {
   "name": "gp-tab-studio",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Local-first open-source Guitar Pro (GP3/GP4/GP5/GPX/GP) & AlphaTex tab viewer, player, and practice studio.",
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "build:wasm": "RUSTFLAGS='-C target-feature=+simd128' cargo build --manifest-path crates/dsp-wasm/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p public/wasm && cp crates/dsp-wasm/target/wasm32-unknown-unknown/release/gp_dsp_wasm.wasm public/wasm/gp_dsp.wasm",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"

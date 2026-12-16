@@ -66,7 +66,12 @@ export function BackingTrackPanel({
   const isWsolaActive =
     Math.abs(playbackSpeed * backing.syncRatio - 1.0) >= 0.003 || backing.pitchSemitones !== 0;
 
-  // Render Studio Waveform Canvas with synchronized live playhead
+  const audioPosMs = currentTimeMs * backing.syncRatio + backing.offsetMs;
+  const playheadProgress =
+    backing.durationMs > 0 ? Math.max(0, Math.min(1, audioPosMs / backing.durationMs)) : 0;
+
+  // Render Static Studio Waveform Canvas ONLY when waveform data, enabled state, offset, or size changes.
+  // Live playhead moves via pure GPU CSS overlay -> ZERO 60fps canvas redraws & ZERO ResizeObserver churn!
   useEffect(() => {
     if (!showBackingPanel || !backing.loaded || backing.peaks.length === 0) return;
     const canvas = canvasRef.current;
@@ -92,11 +97,6 @@ export function BackingTrackPanel({
       ctx.clearRect(0, 0, width, height);
 
       const peaks = backing.peaks;
-      const audioPosMs = currentTimeMs * backing.syncRatio + backing.offsetMs;
-      const progress =
-        backing.durationMs > 0
-          ? Math.max(0, Math.min(1, audioPosMs / backing.durationMs))
-          : 0;
       const offsetStartNorm =
         backing.durationMs > 0
           ? Math.max(0, Math.min(1, backing.offsetMs / backing.durationMs))
@@ -112,20 +112,12 @@ export function BackingTrackPanel({
       const barWidth = Math.max(1.2, barGap * 0.68);
       const midY = height / 2;
 
+      ctx.fillStyle = backing.enabled ? 'rgba(56, 189, 248, 0.55)' : 'rgba(100, 116, 139, 0.35)';
       for (let i = 0; i < peaks.length; i += 1) {
-        const normX = i / peaks.length;
         const amp = Math.max(0.08, peaks[i]);
         const barH = amp * (height - 8);
         const x = i * barGap;
         const y = midY - barH / 2;
-
-        if (!backing.enabled) {
-          ctx.fillStyle = 'rgba(100, 116, 139, 0.35)';
-        } else if (normX <= progress) {
-          ctx.fillStyle = '#38bdf8';
-        } else {
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.32)';
-        }
         ctx.fillRect(x, y, barWidth, barH);
       }
 
@@ -138,15 +130,6 @@ export function BackingTrackPanel({
         ctx.lineTo(offsetStartNorm * width, height);
         ctx.stroke();
       }
-
-      // Live Playhead line
-      const headX = progress * width;
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(headX, 0);
-      ctx.lineTo(headX, height);
-      ctx.stroke();
 
       ctx.restore();
     };
@@ -161,9 +144,7 @@ export function BackingTrackPanel({
     backing.peaks,
     backing.durationMs,
     backing.offsetMs,
-    backing.syncRatio,
     backing.enabled,
-    currentTimeMs,
   ]);
 
   if (!showBackingPanel) return null;
@@ -226,6 +207,14 @@ export function BackingTrackPanel({
               >
                 {isWsolaActive ? t.backingBadgeWsola : t.backingBadgePassthrough}
               </span>
+              {backing.dspEngine === 'rust-wasm' && (
+                <span
+                  title="Rust WebAssembly SIMD128 AudioWorklet + PLL Soft-Sync"
+                  className="hidden items-center gap-1 rounded-full border border-orange-500/40 bg-orange-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-orange-300 lg:inline-flex"
+                >
+                  ⚡ Rust WASM
+                </span>
+              )}
             </>
           )}
         </div>
@@ -353,23 +342,35 @@ export function BackingTrackPanel({
         </div>
       ) : (
         <div className="space-y-2">
-          {/* Interactive Waveform Canvas */}
+          {/* Interactive Waveform Canvas (Static Bars + GPU Playhead Overlay) */}
           <div className="relative overflow-hidden rounded-lg border border-white/10 bg-[#0b0f18] px-2 py-1">
-            <canvas
-              ref={canvasRef}
-              onClick={(e) => {
-                if (backing.durationMs <= 0) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                const clickedAudioMs = ratio * backing.durationMs;
-                const targetScoreMs = Math.max(
-                  0,
-                  (clickedAudioMs - backing.offsetMs) / Math.max(0.1, backing.syncRatio)
-                );
-                onSeekScoreTime(targetScoreMs);
-              }}
-              className="h-11 w-full cursor-pointer"
-            />
+            <div className="relative h-11 w-full">
+              <canvas
+                ref={canvasRef}
+                onClick={(e) => {
+                  if (backing.durationMs <= 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  const clickedAudioMs = ratio * backing.durationMs;
+                  const targetScoreMs = Math.max(
+                    0,
+                    (clickedAudioMs - backing.offsetMs) / Math.max(0.1, backing.syncRatio)
+                  );
+                  onSeekScoreTime(targetScoreMs);
+                }}
+                className="h-11 w-full cursor-pointer"
+              />
+              {/* Subtle played-region tint */}
+              <div
+                className="pointer-events-none absolute inset-y-0 left-0 bg-sky-400/10"
+                style={{ width: `${playheadProgress * 100}%` }}
+              />
+              {/* Crisp GPU Playhead Needle */}
+              <div
+                className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-400 shadow-[0_0_6px_#fbbf24]"
+                style={{ left: `${playheadProgress * 100}%` }}
+              />
+            </div>
           </div>
 
           {/* Sync, Pitch Shift, Ratio & Volume Controls Row */}

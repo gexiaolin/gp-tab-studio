@@ -18,6 +18,11 @@
 
 ## ✨ 核心亮点 / Highlights
 
+### ⚡ Rust WASM (SIMD128) 实时音频内核 + 读谱智能伴奏（v1.0.1）
+- **Rust WASM SIMD128 实时 WSOLA + PLL 软锁相**：将 `AudioWorklet` 内的 WSOLA 互相关搜索、Hann 窗叠加与时钟同步迁移至零依赖 Rust WebAssembly（`crates/dsp-wasm`，开启 `simd128` 向量化，单块 128 采样均值耗时仅 **`~0.01 ms`**、零 GC 停顿），并以 **PLL 平滑软锁相 + 交叉淡变跳转** 替代硬切缓冲，彻底消除开伴奏时的卡顿与咔哒声；
+- **后台 Web Worker 读谱智能伴奏**：直接展开曲谱反复记号、识别 `Capo` 真实音高与弱起休止符、提取逐小节/半小节真实和声与低音，在独立 Worker 的 Rust WASM 中合成 **抒情箱鼓 / 民谣轻鼓 / 流行摇滚 / 纯贝斯弦乐** 四种物理伴奏，主线程 0 阻塞；
+- **零重绘波形层 & 一键开关伴奏**：波形图静态绘制 + GPU 播放头叠加层，消除播放期每帧重绘；伴奏打开时再次点击顶栏「伴奏」图标即一键关闭伴奏并收起面板。
+
 ### ⚡ 内置电吉他箱头 & BPM 联动单块效果器链 + Web MIDI 脚踏控制器（v1.0.0 里程碑）
 - **零延迟 Web Audio 电吉他箱头 & 效果器踏板链（快捷键 `P`）**：
   - 完整 5 单元模块化信号链：**Tube Drive 电子管过载**（720Hz 中频激励软削波）→ **Clean / Crunch / Lead 三通道箱头 + 3 段均衡** → **箱体 IR 卷积模拟**（内置 1×12 Open Twin / 4×12 Vintage Rock / 4×12 Tight Metal，支持**导入自定义 `.wav` 箱体 IR**）→ **BPM 联动立体声 Delay** → **Studio Hall 混响**；
@@ -75,7 +80,7 @@
 
 - **Frontend**: React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Zustand + Dexie.js (IndexedDB)
 - **Score Rendering & Synth**: [`@coderline/alphatab`](https://alphatab.net/) + `@coderline/alphatab-vite` (MPL-2.0)
-- **Real-time Audio DSP**: Custom Web Audio `AudioWorklet` (Stereo WSOLA Time-Stretcher & Pitch Shifter), Guitar Amp + Cabinet IR Convolver + BPM-Synced Delay Pedalboard, YIN Fundamental Frequency Estimator, and Web MIDI API Controller
+- **Real-time Audio DSP**: Rust WebAssembly (`wasm32-unknown-unknown` + `SIMD128`) WSOLA Time-Stretcher & PLL Clock Sync inside `AudioWorklet`, Web Worker Score-Aware Accompaniment Synth, Guitar Amp + Cabinet IR Convolver + BPM-Synced Delay Pedalboard, YIN Pitch Detector, and Web MIDI API Controller
 - **Desktop Shell**: Tauri 2 (Rust + `@tauri-apps/plugin-dialog`)
 - **Offline PWA**: `vite-plugin-pwa` (auto-disabled during Tauri desktop bundling)
 

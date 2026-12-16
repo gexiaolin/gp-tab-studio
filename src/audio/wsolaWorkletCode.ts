@@ -1,28 +1,37 @@
 /**
- * Self-contained AudioWorkletProcessor implementing Stereo WSOLA
- * (Waveform Similarity Overlap-Add) for pitch-preserving time-stretching
- * and independent semitone pitch shifting, with zero-overhead bit-exact
- * passthrough at 1.0x speed / 0 semitones.
+ * Self-contained AudioWorkletProcessor powered by Rust WebAssembly (SIMD128)
+ * with PLL soft-lock clock sync and click-free crossfade jumping, plus an
+ * automatic zero-config JS fallback if WASM cannot be instantiated.
  */
 export const WSOLA_WORKLET_CODE = `
 class WsolaBackingProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
+
+    // Rust WASM DSP state (zero heap allocations inside process())
+    this.wasm = null;
+    this.wasmMemBuf = null;
+    this.wasmOutL = null;
+    this.wasmOutR = null;
+    this.wasmOutLPtr = 0;
+    this.wasmOutRPtr = 0;
+    this.useWasm = false;
+
+    // Fallback JS WSOLA + PLL state
     this.left = null;
     this.right = null;
+    this.mono = null;
     this.totalSamples = 0;
     this.sourceSampleRate = sampleRate;
 
     this.playing = false;
     this.tempoRate = 1.0;
     this.pitchRatio = 1.0;
+    this.pllFactor = 1.0;
 
-    // Continuous playhead in source audio samples
     this.playPos = 0;
-    // Where the previous grain naturally continues (used as WSOLA reference template)
     this.naturalNextPos = 0;
 
-    // WSOLA parameters: 2048-sample Hann window (COLA at 50% overlap = 1024 hop)
     this.winSize = 2048;
     this.hopSize = 1024;
     this.searchRadius = 512;
@@ -33,7 +42,6 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
       this.hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / this.winSize));
     }
 
-    // Ring buffer for overlap-add output
     this.ringSize = 8192;
     this.ringMask = this.ringSize - 1;
     this.ringL = new Float32Array(this.ringSize);
@@ -42,7 +50,6 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
     this.ringWrite = 0;
     this.ringAvailable = 0;
 
-    // Smooth gain ramp for play/pause/seek clicks prevention
     this.fadeGain = 0;
     this.fadeStep = 1 / 256;
 
@@ -51,46 +58,80 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
       if (!msg || !msg.type) return;
 
       switch (msg.type) {
+        case 'init-wasm': {
+          this.initWasm(msg.wasmBytes);
+          break;
+        }
         case 'load': {
-          this.left = msg.left;
-          this.right = msg.right;
-          this.totalSamples = msg.left ? msg.left.length : 0;
-          this.sourceSampleRate = msg.sampleRate || sampleRate;
-          this.resetBuffers(0);
+          this.loadAudio(msg.left, msg.right, msg.sampleRate || sampleRate);
           break;
         }
         case 'unload': {
+          this.playing = false;
+          if (this.useWasm && this.wasm) {
+            this.wasm.wsola_unload();
+          }
           this.left = null;
           this.right = null;
+          this.mono = null;
           this.totalSamples = 0;
-          this.playing = false;
-          this.resetBuffers(0);
+          this.resetJsBuffers(0);
           break;
         }
         case 'play': {
-          if (typeof msg.samplePos === 'number') {
-            this.resetBuffers(msg.samplePos);
-          }
+          const pos = typeof msg.samplePos === 'number' ? msg.samplePos : -1;
           this.playing = true;
+          if (this.useWasm && this.wasm) {
+            this.wasm.wsola_play(pos);
+          } else {
+            if (pos >= 0) this.resetJsBuffers(pos);
+            this.pllFactor = 1.0;
+          }
           break;
         }
         case 'pause': {
           this.playing = false;
-          this.fadeGain = 0;
+          if (this.useWasm && this.wasm) {
+            this.wasm.wsola_pause();
+          } else {
+            this.fadeGain = 0;
+            this.pllFactor = 1.0;
+          }
           break;
         }
         case 'seek': {
           if (typeof msg.samplePos === 'number') {
-            this.resetBuffers(msg.samplePos);
+            if (this.useWasm && this.wasm) {
+              this.wasm.wsola_seek(msg.samplePos);
+            } else {
+              this.resetJsBuffers(msg.samplePos);
+            }
           }
           break;
         }
         case 'sync': {
-          if (!this.left || typeof msg.samplePos !== 'number') break;
+          if (typeof msg.samplePos !== 'number') break;
           const expected = msg.samplePos;
-          const maxDrift = (msg.maxDriftSamples || 2200);
-          if (Math.abs(this.playPos - expected) > maxDrift) {
-            this.resetBuffers(expected);
+          const hardJump = msg.hardJumpSamples || (0.4 * this.sourceSampleRate);
+          if (this.useWasm && this.wasm) {
+            this.wasm.wsola_sync(expected, hardJump);
+          } else if (this.left && this.playing) {
+            const srRatio = this.sourceSampleRate / sampleRate;
+            const effTempo = Math.max(0.25, Math.min(2.0, this.tempoRate * this.pllFactor));
+            const heardPos = this.playPos - this.ringAvailable * effTempo * srRatio;
+            const drift = expected - heardPos;
+            const absDrift = Math.abs(drift);
+            const deadband = 0.04 * this.sourceSampleRate;
+            if (absDrift >= hardJump) {
+              this.resetJsBuffers(expected);
+              this.pllFactor = 1.0;
+            } else if (absDrift <= deadband) {
+              this.pllFactor += (1.0 - this.pllFactor) * 0.25;
+              if (Math.abs(this.pllFactor - 1.0) < 0.0002) this.pllFactor = 1.0;
+            } else {
+              const nudge = Math.max(-0.015, Math.min(0.015, drift / (2.2 * this.sourceSampleRate)));
+              this.pllFactor = this.pllFactor * 0.65 + (1.0 + nudge) * 0.35;
+            }
           }
           break;
         }
@@ -101,13 +142,85 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
           if (typeof msg.pitchRatio === 'number') {
             this.pitchRatio = Math.max(0.5, Math.min(2.0, msg.pitchRatio));
           }
+          if (this.useWasm && this.wasm) {
+            this.wasm.wsola_set_params(this.tempoRate, this.pitchRatio);
+          }
           break;
         }
       }
     };
   }
 
-  resetBuffers(samplePos) {
+  async initWasm(wasmBytes) {
+    if (!wasmBytes || typeof WebAssembly === 'undefined') {
+      this.useWasm = false;
+      this.port.postMessage({ type: 'wasm-ready', engine: 'js' });
+      return;
+    }
+    try {
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+      const ex = instance.exports;
+      if (typeof ex.wsola_process === 'function' && ex.memory) {
+        this.wasm = ex;
+        this.wasmOutLPtr = ex.wsola_out_l_ptr();
+        this.wasmOutRPtr = ex.wsola_out_r_ptr();
+        this.refreshWasmViews();
+        this.useWasm = true;
+        ex.wsola_set_params(this.tempoRate, this.pitchRatio);
+        this.port.postMessage({ type: 'wasm-ready', engine: 'rust-wasm' });
+        return;
+      }
+    } catch {
+      // Fallback cleanly to JS WSOLA
+    }
+    this.useWasm = false;
+    this.port.postMessage({ type: 'wasm-ready', engine: 'js' });
+  }
+
+  refreshWasmViews() {
+    if (!this.wasm) return;
+    const buf = this.wasm.memory.buffer;
+    if (this.wasmMemBuf !== buf) {
+      this.wasmMemBuf = buf;
+      this.wasmOutL = new Float32Array(buf, this.wasmOutLPtr, 512);
+      this.wasmOutR = new Float32Array(buf, this.wasmOutRPtr, 512);
+    }
+  }
+
+  loadAudio(left, right, srcSr) {
+    this.sourceSampleRate = srcSr || sampleRate;
+    const len = left ? left.length : 0;
+    this.totalSamples = len;
+
+    if (this.useWasm && this.wasm && len > 0) {
+      const ex = this.wasm;
+      const leftPtr = ex.wsola_init(len, this.sourceSampleRate, sampleRate);
+      const rightPtr = ex.wsola_right_ptr();
+      // Memory may have grown during wsola_init -> read fresh buffer
+      const buf = ex.memory.buffer;
+      new Float32Array(buf, leftPtr, len).set(left);
+      new Float32Array(buf, rightPtr, len).set(right || left);
+      ex.wsola_commit_audio();
+      ex.wsola_set_params(this.tempoRate, this.pitchRatio);
+      this.wasmMemBuf = null;
+      this.refreshWasmViews();
+      // Release JS copies so we don't double-hold PCM memory
+      this.left = null;
+      this.right = null;
+      this.mono = null;
+      return;
+    }
+
+    this.left = left;
+    this.right = right || left;
+    this.mono = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      this.mono[i] = 0.5 * (this.left[i] + this.right[i]);
+    }
+    this.resetJsBuffers(0);
+  }
+
+  resetJsBuffers(samplePos) {
     this.playPos = samplePos;
     this.naturalNextPos = samplePos;
     this.ringL.fill(0);
@@ -125,39 +238,23 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
     return channel[i0] + frac * (channel[i0 + 1] - channel[i0]);
   }
 
-  monoAt(pos) {
-    if (pos < 0 || pos >= this.totalSamples - 1) return 0;
-    const i0 = Math.floor(pos);
-    const frac = pos - i0;
-    const l = this.left[i0] + frac * (this.left[i0 + 1] - this.left[i0]);
-    const r = this.right[i0] + frac * (this.right[i0 + 1] - this.right[i0]);
-    return 0.5 * (l + r);
-  }
-
-  findBestOffset(nominalPos, refPos, stride) {
-    // If outside active audio bounds, skip search
-    if (nominalPos < -this.winSize || nominalPos > this.totalSamples + this.winSize) {
-      return 0;
-    }
-    if (refPos < 0 || refPos + this.corrLen * stride >= this.totalSamples) {
-      return 0;
-    }
-
+  findBestOffsetJs(nominalPos, refPos, stride) {
+    if (!this.mono || nominalPos < -this.winSize || nominalPos > this.totalSamples + this.winSize) return 0;
+    if (refPos < 0 || refPos + this.corrLen * stride >= this.totalSamples) return 0;
     const radius = this.searchRadius;
     const len = this.corrLen;
     let bestDelta = 0;
     let bestScore = -1e18;
+    const mono = this.mono;
 
-    // Coarse search (step 4 samples, decimated correlation step 2)
     for (let delta = -radius; delta <= radius; delta += 4) {
       const candStart = nominalPos + delta;
       if (candStart < 0 || candStart + len * stride >= this.totalSamples) continue;
-
       let dot = 0;
       let energy = 1e-6;
       for (let k = 0; k < len; k += 2) {
-        const refVal = this.monoAt(refPos + k * stride);
-        const candVal = this.monoAt(candStart + k * stride);
+        const refVal = this.sampleAt(mono, refPos + k * stride);
+        const candVal = this.sampleAt(mono, candStart + k * stride);
         dot += refVal * candVal;
         energy += candVal * candVal;
       }
@@ -167,41 +264,18 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
         bestDelta = delta;
       }
     }
-
-    // Fine refinement around bestDelta (±3 samples)
-    let refinedDelta = bestDelta;
-    for (let delta = bestDelta - 3; delta <= bestDelta + 3; delta += 1) {
-      if (delta === bestDelta || delta < -radius || delta > radius) continue;
-      const candStart = nominalPos + delta;
-      if (candStart < 0 || candStart + len * stride >= this.totalSamples) continue;
-
-      let dot = 0;
-      let energy = 1e-6;
-      for (let k = 0; k < len; k += 2) {
-        const refVal = this.monoAt(refPos + k * stride);
-        const candVal = this.monoAt(candStart + k * stride);
-        dot += refVal * candVal;
-        energy += candVal * candVal;
-      }
-      const score = dot / Math.sqrt(energy);
-      if (score > bestScore) {
-        bestScore = score;
-        refinedDelta = delta;
-      }
-    }
-
-    return refinedDelta;
+    return bestDelta;
   }
 
-  synthesizeGrain() {
+  synthesizeGrainJs() {
     const srRatio = this.sourceSampleRate / sampleRate;
     const readStride = this.pitchRatio * srRatio;
-    const analysisHop = this.hopSize * this.tempoRate * srRatio;
+    const effTempo = Math.max(0.25, Math.min(2.0, this.tempoRate * this.pllFactor));
+    const analysisHop = this.hopSize * effTempo * srRatio;
 
-    const delta = this.findBestOffset(this.playPos, this.naturalNextPos, readStride);
+    const delta = this.findBestOffsetJs(this.playPos, this.naturalNextPos, readStride);
     const grainStart = this.playPos + delta;
 
-    // Overlap-add Hann-windowed grain into ring buffer starting at ringWrite
     for (let i = 0; i < this.winSize; i++) {
       const idx = (this.ringWrite + i) & this.ringMask;
       const w = this.hann[i];
@@ -212,7 +286,6 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
         this.ringL[idx] += l;
         this.ringR[idx] += r;
       } else {
-        // Second half initializes fresh tail slots for the next grain's overlap
         this.ringL[idx] = l;
         this.ringR[idx] = r;
       }
@@ -220,8 +293,6 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
 
     this.ringWrite = (this.ringWrite + this.hopSize) & this.ringMask;
     this.ringAvailable += this.hopSize;
-
-    // Advance playhead by exact musical hop and record natural continuation
     this.naturalNextPos = grainStart + this.hopSize * readStride;
     this.playPos += analysisHop;
   }
@@ -234,6 +305,25 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
     const outR = output[1] || output[0];
     const frameCount = outL.length;
 
+    // Fast path: Rust WASM SIMD128 engine (zero heap allocations!)
+    if (this.useWasm && this.wasm) {
+      if (!this.playing || this.totalSamples === 0) {
+        outL.fill(0);
+        if (outR !== outL) outR.fill(0);
+        return true;
+      }
+      this.wasm.wsola_process(frameCount);
+      this.refreshWasmViews();
+      const wl = this.wasmOutL;
+      const wr = this.wasmOutR;
+      for (let i = 0; i < frameCount; i++) {
+        outL[i] = wl[i];
+        if (outR !== outL) outR[i] = wr[i];
+      }
+      return true;
+    }
+
+    // Fallback JS WSOLA + PLL path
     if (!this.playing || !this.left || this.totalSamples === 0) {
       outL.fill(0);
       if (outR !== outL) outR.fill(0);
@@ -241,18 +331,18 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
     }
 
     const srRatio = this.sourceSampleRate / sampleRate;
+    const effTempo = Math.max(0.25, Math.min(2.0, this.tempoRate * this.pllFactor));
     const isPassthrough =
-      Math.abs(this.tempoRate - 1.0) < 0.002 &&
-      Math.abs(this.pitchRatio - 1.0) < 0.001 &&
-      Math.abs(srRatio - 1.0) < 0.001;
+      Math.abs(effTempo - 1.0) < 0.0005 &&
+      Math.abs(this.pitchRatio - 1.0) < 0.0005 &&
+      Math.abs(srRatio - 1.0) < 0.0005 &&
+      this.ringAvailable === 0;
 
-    if (isPassthrough && this.ringAvailable === 0) {
+    if (isPassthrough) {
       for (let i = 0; i < frameCount; i++) {
         const gain = this.fadeGain < 1 ? (this.fadeGain = Math.min(1, this.fadeGain + this.fadeStep)) : 1;
         outL[i] = this.sampleAt(this.left, this.playPos) * gain;
-        if (outR !== outL) {
-          outR[i] = this.sampleAt(this.right, this.playPos) * gain;
-        }
+        if (outR !== outL) outR[i] = this.sampleAt(this.right, this.playPos) * gain;
         this.playPos += 1;
       }
       this.naturalNextPos = this.playPos;
@@ -260,16 +350,14 @@ class WsolaBackingProcessor extends AudioWorkletProcessor {
     }
 
     while (this.ringAvailable < frameCount) {
-      this.synthesizeGrain();
+      this.synthesizeGrainJs();
     }
 
     for (let i = 0; i < frameCount; i++) {
       const gain = this.fadeGain < 1 ? (this.fadeGain = Math.min(1, this.fadeGain + this.fadeStep)) : 1;
       const idx = this.ringRead;
       outL[i] = this.ringL[idx] * gain;
-      if (outR !== outL) {
-        outR[i] = this.ringR[idx] * gain;
-      }
+      if (outR !== outL) outR[i] = this.ringR[idx] * gain;
       this.ringL[idx] = 0;
       this.ringR[idx] = 0;
       this.ringRead = (idx + 1) & this.ringMask;

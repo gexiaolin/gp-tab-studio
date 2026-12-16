@@ -1,4 +1,7 @@
+import { fetchDspWasmBytes } from '@/audio/dspWasmLoader';
 import { WSOLA_WORKLET_CODE } from '@/audio/wsolaWorkletCode';
+
+export type DspEngineKind = 'rust-wasm' | 'js';
 
 export interface DecodedBackingMeta {
   durationMs: number;
@@ -6,6 +9,7 @@ export interface DecodedBackingMeta {
   channels: number;
   /** Normalized amplitude peaks (0..1) for waveform canvas rendering */
   peaks: number[];
+  dspEngine: DspEngineKind;
 }
 
 const PEAK_BINS = 240;
@@ -44,6 +48,7 @@ export class BackingTrackEngine {
   private gainNode: GainNode | null = null;
   private workletReady = false;
   private workletBlobUrl: string | null = null;
+  private dspEngine: DspEngineKind = 'js';
 
   private sampleRate = 44100;
   private durationMs = 0;
@@ -76,15 +81,38 @@ export class BackingTrackEngine {
       const blob = new Blob([WSOLA_WORKLET_CODE], { type: 'application/javascript' });
       this.workletBlobUrl = URL.createObjectURL(blob);
       await this.ctx.audioWorklet.addModule(this.workletBlobUrl);
-      this.workletNode = new AudioWorkletNode(this.ctx, 'wsola-backing-processor', {
+      const node = new AudioWorkletNode(this.ctx, 'wsola-backing-processor', {
         numberOfInputs: 0,
         numberOfOutputs: 1,
         outputChannelCount: [2],
       });
+      this.workletNode = node;
       this.gainNode = this.ctx.createGain();
       this.gainNode.gain.value = this.enabled ? this.volume : 0;
-      this.workletNode.connect(this.gainNode);
+      node.connect(this.gainNode);
       this.gainNode.connect(this.ctx.destination);
+
+      // Instantiate Rust SIMD128 WASM inside AudioWorklet before loading audio
+      const wasmBytes = await fetchDspWasmBytes();
+      await new Promise<void>((resolve) => {
+        const timeout = window.setTimeout(() => {
+          this.dspEngine = 'js';
+          resolve();
+        }, 2000);
+        node.port.onmessage = (evt: MessageEvent<{ type?: string; engine?: DspEngineKind }>) => {
+          if (evt.data?.type === 'wasm-ready') {
+            window.clearTimeout(timeout);
+            this.dspEngine = evt.data.engine === 'rust-wasm' ? 'rust-wasm' : 'js';
+            resolve();
+          }
+        };
+        if (wasmBytes) {
+          node.port.postMessage({ type: 'init-wasm', wasmBytes }, [wasmBytes]);
+        } else {
+          node.port.postMessage({ type: 'init-wasm', wasmBytes: null });
+        }
+      });
+
       this.workletReady = true;
     }
 
@@ -124,6 +152,7 @@ export class BackingTrackEngine {
       sampleRate: decoded.sampleRate,
       channels: decoded.numberOfChannels,
       peaks,
+      dspEngine: this.dspEngine,
     };
   }
 
@@ -204,7 +233,9 @@ export class BackingTrackEngine {
     this.workletNode.port.postMessage({
       type: 'sync',
       samplePos: this.scoreTimeToAudioSample(scoreTimeMs),
-      maxDriftSamples: Math.round(0.055 * this.sampleRate),
+      // Soft PLL tracks drifts between 40ms and 400ms silently without dropping audio;
+      // only hard jumps (seek / section jump / A-B loop wrap >= 400ms) trigger click-free crossfade!
+      hardJumpSamples: Math.round(0.4 * this.sampleRate),
     });
   }
 
