@@ -16,12 +16,16 @@ jobs:
       matrix:
         include:
           - platform: 'macos-latest'
+            target: 'aarch64-apple-darwin'
             args: '--target aarch64-apple-darwin'
-          - platform: 'macos-15-intel'
+          - platform: 'macos-latest'
+            target: 'x86_64-apple-darwin'
             args: '--target x86_64-apple-darwin'
           - platform: 'ubuntu-22.04'
+            target: ''
             args: ''
           - platform: 'windows-latest'
+            target: ''
             args: ''
 
     runs-on: ${{ matrix.platform }}
@@ -38,7 +42,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || matrix.platform == 'macos-15-intel' && 'x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.target }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -49,7 +53,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libssl-dev
 
       - name: Install frontend dependencies
         run: npm ci
@@ -58,10 +62,27 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI: true
         with:
           tagName: v__VERSION__
           releaseName: 'GP Tab Studio v__VERSION__'
-          releaseBody: 'See the assets below to download GP Tab Studio for macOS, Windows, or Linux.'
-          releaseDraft: true
+          releaseBody: |
+            ## GP Tab Studio v__VERSION__
+
+            Local-first, open-source Guitar Pro (`.gp3` / `.gp4` / `.gp5` / `.gpx` / `.gp`), MusicXML, and AlphaTex tab viewer, player, and practice studio.
+
+            ### Highlights
+            - **Local Backing Track Sync + Stereo WSOLA AudioWorklet**: Bind local MP3/WAV/FLAC audio tracks with pitch-preserving time-stretching (`0.25x–2.0x`), independent `±6` semitone pitch shifting, waveform alignment, and Backing-Only / MIDI Blend toggle.
+            - **Score-Aware Chromatic Tuner**: Auto-synced to active score tuning with YIN pitch detection, A4 calibration, and plucked reference tones.
+            - **Section Markers, Practice Bookmarks & Per-Tab Memory**: One-click section jump/loop, saved A-B drill bookmarks, and automatic per-song speed/mixer persistence.
+            - **Native Desktop Integration (Tauri 2)**: OS file associations (double-click `.gp/.gp5/.gpx/.tex` files directly) & recursive local tab folder browser.
+            - **Bilingual UI**: Seamless Simplified Chinese / English toggle.
+
+            ### Downloads
+            - **macOS (Apple Silicon M1/M2/M3/M4)**: `*_aarch64.dmg`
+            - **macOS (Intel)**: `*_x64.dmg`
+            - **Windows**: `*_x64-setup.exe` / `*_x64_en-US.msi`
+            - **Linux**: `*.AppImage` / `*.deb`
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
