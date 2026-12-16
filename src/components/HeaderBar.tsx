@@ -13,6 +13,7 @@ import {
   Radio,
   SlidersHorizontal,
   Sun,
+  Target,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ export function HeaderBar({
   const showFretboard = useStudioStore((s) => s.showFretboard);
   const showBackingPanel = useStudioStore((s) => s.showBackingPanel);
   const backingLoaded = useStudioStore((s) => s.backingTrack.loaded);
+  const showWaitModePanel = useStudioStore((s) => s.showWaitModePanel);
   const showTunerModal = useStudioStore((s) => s.showTunerModal);
   const zoom = useStudioStore((s) => s.zoom);
   const layoutMode = useStudioStore((s) => s.layoutMode);
@@ -61,6 +63,7 @@ export function HeaderBar({
   const toggleMixer = useStudioStore((s) => s.toggleMixer);
   const toggleFretboard = useStudioStore((s) => s.toggleFretboard);
   const toggleBackingPanel = useStudioStore((s) => s.toggleBackingPanel);
+  const toggleWaitModePanel = useStudioStore((s) => s.toggleWaitModePanel);
   const setZoom = useStudioStore((s) => s.setZoom);
   const setLayoutMode = useStudioStore((s) => s.setLayoutMode);
   const setNotationProfile = useStudioStore((s) => s.setNotationProfile);
@@ -154,6 +157,21 @@ export function HeaderBar({
         >
           <FolderOpen className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{t.importTab}</span>
+        </button>
+
+        {/* Interactive Wait Mode Button */}
+        <button
+          type="button"
+          onClick={toggleWaitModePanel}
+          title={t.waitModeTooltip}
+          className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+            showWaitModePanel
+              ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+              : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
+          }`}
+        >
+          <Target className="h-3.5 w-3.5 text-emerald-400" />
+          <span className="hidden xl:inline">{t.waitMode}</span>
         </button>
 
         {/* Backing Track Sync Button */}

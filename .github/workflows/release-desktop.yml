@@ -72,6 +72,8 @@ jobs:
             Local-first, open-source Guitar Pro (`.gp3` / `.gp4` / `.gp5` / `.gpx` / `.gp`), MusicXML, and AlphaTex tab viewer, player, and practice studio.
 
             ### Highlights
+            - **Interactive Wait Mode (Microphone Pitch Matching)**: Step-by-step practice that waits until you play the right note/chord via real-time YIN pitch detection (supports A-B section scoping, tolerance presets, target beat preview, streaks & session accuracy stats).
+            - **Fretboard Scale Overlay & Auto Key Detection**: Display Minor/Major Pentatonic, Blues, Major, Natural Minor, and Dorian boxes across 22 frets with 1-click automatic key detection from the active track.
             - **Local Backing Track Sync + Stereo WSOLA AudioWorklet**: Bind local MP3/WAV/FLAC audio tracks with pitch-preserving time-stretching (`0.25x–2.0x`), independent `±6` semitone pitch shifting, waveform alignment, and Backing-Only / MIDI Blend toggle.
             - **Score-Aware Chromatic Tuner**: Auto-synced to active score tuning with YIN pitch detection, A4 calibration, and plucked reference tones.
             - **Section Markers, Practice Bookmarks & Per-Tab Memory**: One-click section jump/loop, saved A-B drill bookmarks, and automatic per-song speed/mixer persistence.

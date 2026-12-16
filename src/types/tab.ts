@@ -137,3 +137,35 @@ export interface BackingTrackUiState {
   volume: number;
   enabled: boolean;
 }
+
+export type WaitModeTolerance = 'strict' | 'normal' | 'relaxed';
+
+export interface PracticeBeatNote {
+  midiValue: number;
+  /** 1-based top-down guitar string number (1 = highest string) */
+  stringNumber: number;
+  fret: number;
+  noteName: string;
+}
+
+export interface PracticeBeatTarget {
+  index: number;
+  barIndex: number;
+  barNumber: number;
+  tick: number;
+  trackIndex: number;
+  chordName?: string;
+  notes: PracticeBeatNote[];
+}
+
+export interface ScaleOverlayState {
+  enabled: boolean;
+  rootPitchClass: number; // 0 = C .. 11 = B
+  scaleId:
+    | 'minor-pentatonic'
+    | 'major-pentatonic'
+    | 'blues'
+    | 'major'
+    | 'natural-minor'
+    | 'dorian';
+}

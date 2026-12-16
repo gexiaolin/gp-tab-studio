@@ -20,6 +20,7 @@ export function ShortcutsModal() {
     { key: 'F', desc: t.shortcutFretboard },
     { key: 'T', desc: t.shortcutTuner },
     { key: 'B', desc: t.shortcutBacking },
+    { key: 'W', desc: t.shortcutWaitMode },
   ];
 
   return (

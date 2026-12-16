@@ -4,7 +4,9 @@ import type {
   BackingTrackUiState,
   Locale,
   NotationProfile,
+  PracticeBeatTarget,
   PracticeBookmark,
+  ScaleOverlayState,
   ScoreLayoutMode,
   ScorePaperTheme,
   SectionMarker,
@@ -64,6 +66,13 @@ interface StudioState {
 
   // Synchronized Backing Track (WSOLA AudioWorklet)
   backingTrack: BackingTrackUiState;
+
+  // Scale Overlay on Live Fretboard
+  scaleOverlay: ScaleOverlayState;
+
+  // Interactive Wait Mode (extracted beats for active track)
+  practiceBeats: PracticeBeatTarget[];
+  showWaitModePanel: boolean;
 
   // Tracks & active notes for Fretboard
   tracks: TrackItem[];
@@ -130,6 +139,10 @@ interface StudioState {
   updateSpeedTrainer: (patch: Partial<SpeedTrainerConfig>) => void;
   setBackingTrack: (patch: Partial<BackingTrackUiState>) => void;
   resetBackingTrack: () => void;
+  setScaleOverlay: (patch: Partial<ScaleOverlayState>) => void;
+  setPracticeBeats: (beats: PracticeBeatTarget[]) => void;
+  toggleWaitModePanel: () => void;
+  setShowWaitModePanel: (open: boolean) => void;
 
   setTracks: (tracks: TrackItem[]) => void;
   updateTrack: (index: number, patch: Partial<TrackItem>) => void;
@@ -211,6 +224,15 @@ export const useStudioStore = create<StudioState>((set) => ({
   },
 
   backingTrack: { ...EMPTY_BACKING_TRACK },
+
+  scaleOverlay: {
+    enabled: false,
+    rootPitchClass: 9, // A
+    scaleId: 'minor-pentatonic',
+  },
+
+  practiceBeats: [],
+  showWaitModePanel: false,
 
   tracks: [],
   activeNotes: [],
@@ -315,6 +337,13 @@ export const useStudioStore = create<StudioState>((set) => ({
       backingTrack: { ...state.backingTrack, ...patch },
     })),
   resetBackingTrack: () => set({ backingTrack: { ...EMPTY_BACKING_TRACK } }),
+  setScaleOverlay: (patch) =>
+    set((state) => ({
+      scaleOverlay: { ...state.scaleOverlay, ...patch },
+    })),
+  setPracticeBeats: (practiceBeats) => set({ practiceBeats }),
+  toggleWaitModePanel: () => set((state) => ({ showWaitModePanel: !state.showWaitModePanel })),
+  setShowWaitModePanel: (showWaitModePanel) => set({ showWaitModePanel }),
 
   setTracks: (tracks) => set({ tracks }),
   updateTrack: (index, patch) =>

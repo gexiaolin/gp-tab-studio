@@ -17,6 +17,8 @@ import {
 } from '@/db/libraryDb';
 import type {
   ActiveNote,
+  PracticeBeatNote,
+  PracticeBeatTarget,
   ScorePaperTheme,
   SectionMarker,
   StoredTab,
@@ -24,6 +26,7 @@ import type {
   TrackItem,
   TrackPref,
 } from '@/types/tab';
+import { midiToNoteName } from '@/utils/music';
 
 function applyPaperThemeColors(api: AlphaTabApi, theme: ScorePaperTheme) {
   const res = api.settings.display.resources;
@@ -111,11 +114,75 @@ function extractSections(score: model.Score): SectionMarker[] {
   });
 }
 
+function extractPracticeBeats(score: model.Score, trackIndex: number): PracticeBeatTarget[] {
+  const track = score.tracks[trackIndex] ?? score.tracks[0];
+  if (!track || !track.staves || track.staves.length === 0) return [];
+
+  const staff = track.staves[0];
+  if (staff.isPercussion) return [];
+  const stringCount = staff.tuning?.length || 6;
+
+  const byTick = new Map<number, PracticeBeatTarget>();
+
+  for (const bar of staff.bars) {
+    for (const voice of bar.voices) {
+      if (voice.isEmpty) continue;
+      for (const beat of voice.beats) {
+        if (!beat.notes || beat.notes.length === 0) continue;
+
+        const playableNotes: PracticeBeatNote[] = [];
+        for (const note of beat.notes) {
+          if (note.isTieDestination || note.isDead) continue;
+          if (!note.isStringed || note.fret < 0) continue;
+          const topDownString = stringCount - note.string + 1;
+          if (topDownString < 1 || topDownString > stringCount) continue;
+          playableNotes.push({
+            midiValue: note.realValue,
+            stringNumber: topDownString,
+            fret: note.fret,
+            noteName: midiToNoteName(note.realValue, true),
+          });
+        }
+
+        if (playableNotes.length === 0) continue;
+
+        const tick = beat.absolutePlaybackStart;
+        const existing = byTick.get(tick);
+        if (existing) {
+          for (const n of playableNotes) {
+            if (!existing.notes.some((e) => e.stringNumber === n.stringNumber && e.fret === n.fret)) {
+              existing.notes.push(n);
+            }
+          }
+          if (!existing.chordName && beat.chord?.name) {
+            existing.chordName = beat.chord.name;
+          }
+        } else {
+          byTick.set(tick, {
+            index: 0,
+            barIndex: bar.index,
+            barNumber: bar.index + 1,
+            tick,
+            trackIndex: track.index,
+            chordName: beat.chord?.name || undefined,
+            notes: playableNotes,
+          });
+        }
+      }
+    }
+  }
+
+  return Array.from(byTick.values())
+    .sort((a, b) => a.tick - b.tick)
+    .map((item, idx) => ({ ...item, index: idx }));
+}
+
 export interface AlphaTabController {
   playPause: () => void;
   stop: () => void;
   seekToTime: (timeMs: number) => void;
   seekToTick: (tick: number) => void;
+  playBeatAtTick: (trackIndex: number, tick: number) => void;
   setPlaybackRange: (
     startTick: number,
     endTick: number,
@@ -157,6 +224,7 @@ export function useAlphaTab(
   const notationProfile = useStudioStore((s) => s.notationProfile);
   const paperTheme = useStudioStore((s) => s.paperTheme);
   const tracks = useStudioStore((s) => s.tracks);
+  const fretboardTrackIndex = useStudioStore((s) => s.fretboardTrackIndex);
 
   const loadTabIntoApi = useCallback((api: AlphaTabApi, tab: StoredTab) => {
     try {
@@ -248,6 +316,10 @@ export function useAlphaTab(
         tracks: baseTracks,
         sections,
       });
+
+      const defaultFretIdx =
+        baseTracks.find((t) => t.selected && !t.isPercussion && t.stringCount > 0)?.index ?? 0;
+      store.setPracticeBeats(extractPracticeBeats(score, defaultFretIdx));
 
       // Persist parsed metadata for local IndexedDB tabs
       if (!store.activeTab.isDemo) {
@@ -567,6 +639,15 @@ export function useAlphaTab(
     api.render();
   }, [zoom, layoutMode, notationProfile, paperTheme]);
 
+  // Re-extract Wait Mode practice beats when focused fretboard track changes
+  useEffect(() => {
+    const api = apiRef.current;
+    if (!api || !api.score) return;
+    useStudioStore
+      .getState()
+      .setPracticeBeats(extractPracticeBeats(api.score, fretboardTrackIndex));
+  }, [fretboardTrackIndex, scoreLoaded]);
+
   // Imperative actions
   const playPause = useCallback(() => {
     apiRef.current?.playPause();
@@ -589,6 +670,28 @@ export function useAlphaTab(
     const api = apiRef.current;
     if (!api) return;
     api.tickPosition = Math.max(0, tick);
+  }, []);
+
+  const playBeatAtTick = useCallback((trackIndex: number, tick: number) => {
+    const api = apiRef.current;
+    if (!api || !api.score) return;
+    const track = api.score.tracks[trackIndex] ?? api.score.tracks[0];
+    const staff = track?.staves?.[0];
+    if (!staff) return;
+    for (const bar of staff.bars) {
+      for (const voice of bar.voices) {
+        for (const beat of voice.beats) {
+          if (beat.absolutePlaybackStart === tick && beat.notes.length > 0) {
+            try {
+              api.playBeat(beat);
+            } catch {
+              // Ignore if synth isn't ready
+            }
+            return;
+          }
+        }
+      }
+    }
   }, []);
 
   const setPlaybackRange = useCallback(
@@ -776,6 +879,8 @@ export function useAlphaTab(
         store.toggleFretboard();
       } else if (e.key === 'b' || e.key === 'B') {
         store.toggleBackingPanel();
+      } else if (e.key === 'w' || e.key === 'W') {
+        store.toggleWaitModePanel();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         seekToTime(Math.max(0, store.currentTimeMs - 5000));
@@ -798,6 +903,7 @@ export function useAlphaTab(
     stop,
     seekToTime,
     seekToTick,
+    playBeatAtTick,
     setPlaybackRange,
     clearSelectionRange,
     toggleTrackSelection,

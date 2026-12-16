@@ -9,6 +9,8 @@ export const translations = {
     tunerTooltip: '打开随谱智能调音器 (T)',
     backingTrack: '伴奏',
     backingTrackTooltip: '本地伴奏音频同步 & WSOLA 变速不变调 (B)',
+    waitMode: '等待模式',
+    waitModeTooltip: '互动拾音等待练琴模式 — 弹对自动走下一拍 (W)',
     view: '视图',
     viewTooltip: '谱面显示设置',
     mixer: '混音器',
@@ -170,6 +172,7 @@ export const translations = {
     shortcutFretboard: '显示 / 隐藏实时指板',
     shortcutTuner: '打开 / 关闭智能调音器',
     shortcutBacking: '显示 / 隐藏伴奏同步面板',
+    shortcutWaitMode: '显示 / 隐藏互动等待模式',
 
     // Backing Track Sync Panel
     backingPanelTitle: '本地伴奏音频同步 (WSOLA)',
@@ -215,6 +218,8 @@ export const translations = {
     tunerTooltip: 'Open Score-Aware Chromatic Tuner (T)',
     backingTrack: 'Backing',
     backingTrackTooltip: 'Local Backing Track Sync & WSOLA Time-Stretch (B)',
+    waitMode: 'Wait Mode',
+    waitModeTooltip: 'Interactive Wait Mode — advances when you play the right note (W)',
     view: 'View',
     viewTooltip: 'Display Settings',
     mixer: 'Mixer',
@@ -376,6 +381,7 @@ export const translations = {
     shortcutFretboard: 'Toggle live fretboard',
     shortcutTuner: 'Toggle chromatic tuner',
     shortcutBacking: 'Toggle backing track sync panel',
+    shortcutWaitMode: 'Toggle interactive Wait Mode',
 
     // Backing Track Sync Panel
     backingPanelTitle: 'Backing Track Sync (WSOLA)',

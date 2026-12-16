@@ -9,6 +9,7 @@ import { ScoreViewport } from '@/components/ScoreViewport';
 import { ShortcutsModal } from '@/components/ShortcutsModal';
 import { TrackMixerDrawer } from '@/components/TrackMixerDrawer';
 import { TunerModal } from '@/components/TunerModal';
+import { WaitModePanel } from '@/components/WaitModePanel';
 import { DEMO_SCORES } from '@/data/demoScores';
 import {
   deleteCustomSoundFont,
@@ -588,6 +589,15 @@ export default function App() {
             onUpdateBackingParams={backingController.updateBackingParams}
             onToggleBackingOnlyAudio={backingController.toggleBackingOnlyAudio}
             onSeekScoreTime={controller.seekToTime}
+          />
+          <WaitModePanel
+            onFocusTick={controller.seekToTick}
+            onPlayTargetBeat={controller.playBeatAtTick}
+            onPauseScorePlayback={() => {
+              if (useStudioStore.getState().isPlaying) {
+                controller.playPause();
+              }
+            }}
           />
           <FretboardVisualizer />
         </div>
