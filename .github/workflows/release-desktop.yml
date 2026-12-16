@@ -72,6 +72,10 @@ jobs:
             Local-first, open-source Guitar Pro (`.gp3` / `.gp4` / `.gp5` / `.gpx` / `.gp`), MusicXML, and AlphaTex tab viewer, player, and practice studio.
 
             ### Highlights
+            - **Local Audio / MIDI to Guitar Tab + Viterbi DP Fingering Solver**: Transcribe `.mid` files or local solo guitar audio offline and compute ergonomic guitar fret/string fingerings (or re-finger any active score to open/mid/high positions).
+            - **Visual Click-to-Compose Fretboard**: Compose AlphaTex tabs by clicking a live-sounding 15-fret guitar neck with chord builder & quick open chords.
+            - **Smart Capo Optimizer & SVG Chord Diagrams**: Automatically find the capo fret that eliminates barre chords with interactive strum-to-hear chord diagrams.
+            - **16-Week Practice Heatmap & Speed Progress**: Automatic local IndexedDB practice tracker with GitHub-style heatmap, daily streaks & per-song peak speed bars.
             - **Interactive Wait Mode (Microphone Pitch Matching)**: Step-by-step practice that waits until you play the right note/chord via real-time YIN pitch detection (supports A-B section scoping, tolerance presets, target beat preview, streaks & session accuracy stats).
             - **Fretboard Scale Overlay & Auto Key Detection**: Display Minor/Major Pentatonic, Blues, Major, Natural Minor, and Dorian boxes across 22 frets with 1-click automatic key detection from the active track.
             - **Local Backing Track Sync + Stereo WSOLA AudioWorklet**: Bind local MP3/WAV/FLAC audio tracks with pitch-preserving time-stretching (`0.25x–2.0x`), independent `±6` semitone pitch shifting, waveform alignment, and Backing-Only / MIDI Blend toggle.

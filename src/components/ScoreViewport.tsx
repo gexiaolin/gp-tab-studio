@@ -8,6 +8,7 @@ import {
   Loader2,
   Printer,
   Repeat,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -63,6 +64,7 @@ export function ScoreViewport({
   const speedTrainer = useStudioStore((s) => s.speedTrainer);
   const playbackSpeed = useStudioStore((s) => s.playbackSpeed);
   const activeTab = useStudioStore((s) => s.activeTab);
+  const setShowCapoModal = useStudioStore((s) => s.setShowCapoModal);
 
   const currentBarNumber = currentBarIndex + 1;
 
@@ -285,6 +287,16 @@ export function ScoreViewport({
           </div>
 
           <div className="h-3.5 w-px bg-white/10" />
+
+          <button
+            type="button"
+            onClick={() => setShowCapoModal(true)}
+            title={t.capoHelperTooltip}
+            className="flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/20"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span className="hidden sm:inline">{t.capoHelper}</span>
+          </button>
 
           <button
             type="button"

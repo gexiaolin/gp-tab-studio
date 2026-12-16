@@ -169,3 +169,15 @@ export interface ScaleOverlayState {
     | 'natural-minor'
     | 'dorian';
 }
+
+export interface PracticeSessionRecord {
+  id: string;
+  tabId: string;
+  tabTitle: string;
+  /** Local calendar day YYYY-MM-DD */
+  dateKey: string;
+  durationSec: number;
+  maxSpeedPercent: number;
+  mode: 'play' | 'trainer' | 'wait';
+  createdAt: number;
+}

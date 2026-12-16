@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   PracticeBookmark,
+  PracticeSessionRecord,
   StoredBackingTrack,
   StoredSoundFont,
   StoredTab,
@@ -13,6 +14,7 @@ class GpTabStudioDatabase extends Dexie {
   bookmarks!: Table<PracticeBookmark, string>;
   tabPrefs!: Table<TabPreferences, string>;
   backingTracks!: Table<StoredBackingTrack, string>;
+  practiceSessions!: Table<PracticeSessionRecord, string>;
 
   constructor() {
     super('gp-tab-studio-db');
@@ -32,6 +34,14 @@ class GpTabStudioDatabase extends Dexie {
       bookmarks: 'id, tabId, createdAt',
       tabPrefs: 'tabId, updatedAt',
       backingTracks: 'tabId, createdAt',
+    });
+    this.version(4).stores({
+      tabs: 'id, title, artist, format, favorite, createdAt, lastOpenedAt',
+      soundfonts: 'id, name, createdAt',
+      bookmarks: 'id, tabId, createdAt',
+      tabPrefs: 'tabId, updatedAt',
+      backingTracks: 'tabId, createdAt',
+      practiceSessions: 'id, tabId, dateKey, createdAt',
     });
   }
 }
@@ -135,4 +145,16 @@ export async function updateBackingTrackMeta(
 
 export async function deleteBackingTrackForTab(tabId: string): Promise<void> {
   await db.backingTracks.delete(tabId);
+}
+
+export async function recordPracticeSession(session: PracticeSessionRecord): Promise<void> {
+  await db.practiceSessions.put(session);
+}
+
+export async function listAllPracticeSessions(): Promise<PracticeSessionRecord[]> {
+  return db.practiceSessions.orderBy('createdAt').reverse().toArray();
+}
+
+export async function clearAllPracticeSessions(): Promise<void> {
+  await db.practiceSessions.clear();
 }

@@ -91,6 +91,9 @@ interface StudioState {
   showAlphaTexModal: boolean;
   showShortcutsModal: boolean;
   showTunerModal: boolean;
+  showTranscribeModal: boolean;
+  showCapoModal: boolean;
+  showStatsModal: boolean;
 
   // Actions
   setLocale: (locale: Locale) => void;
@@ -161,6 +164,9 @@ interface StudioState {
   setShowAlphaTexModal: (open: boolean) => void;
   setShowShortcutsModal: (open: boolean) => void;
   setShowTunerModal: (open: boolean) => void;
+  setShowTranscribeModal: (open: boolean) => void;
+  setShowCapoModal: (open: boolean) => void;
+  setShowStatsModal: (open: boolean) => void;
 }
 
 const EMPTY_BACKING_TRACK: BackingTrackUiState = {
@@ -249,6 +255,9 @@ export const useStudioStore = create<StudioState>((set) => ({
   showAlphaTexModal: false,
   showShortcutsModal: false,
   showTunerModal: false,
+  showTranscribeModal: false,
+  showCapoModal: false,
+  showStatsModal: false,
 
   setLocale: (locale) => {
     try {
@@ -365,4 +374,7 @@ export const useStudioStore = create<StudioState>((set) => ({
   setShowAlphaTexModal: (showAlphaTexModal) => set({ showAlphaTexModal }),
   setShowShortcutsModal: (showShortcutsModal) => set({ showShortcutsModal }),
   setShowTunerModal: (showTunerModal) => set({ showTunerModal }),
+  setShowTranscribeModal: (showTranscribeModal) => set({ showTranscribeModal }),
+  setShowCapoModal: (showCapoModal) => set({ showCapoModal }),
+  setShowStatsModal: (showStatsModal) => set({ showStatsModal }),
 }));

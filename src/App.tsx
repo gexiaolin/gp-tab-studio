@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlphaTexModal } from '@/components/AlphaTexModal';
 import { BackingTrackPanel } from '@/components/BackingTrackPanel';
+import { CapoHelperModal } from '@/components/CapoHelperModal';
 import { FretboardVisualizer } from '@/components/FretboardVisualizer';
 import { HeaderBar } from '@/components/HeaderBar';
 import { LibrarySidebar } from '@/components/LibrarySidebar';
 import { PlayerTransportBar } from '@/components/PlayerTransportBar';
+import { PracticeStatsModal } from '@/components/PracticeStatsModal';
 import { ScoreViewport } from '@/components/ScoreViewport';
 import { ShortcutsModal } from '@/components/ShortcutsModal';
 import { TrackMixerDrawer } from '@/components/TrackMixerDrawer';
+import { TranscribeModal } from '@/components/TranscribeModal';
 import { TunerModal } from '@/components/TunerModal';
 import { WaitModePanel } from '@/components/WaitModePanel';
 import { DEMO_SCORES } from '@/data/demoScores';
@@ -25,6 +28,7 @@ import {
 } from '@/db/libraryDb';
 import { useAlphaTab } from '@/hooks/useAlphaTab';
 import { useBackingTrack } from '@/hooks/useBackingTrack';
+import { usePracticeTracker } from '@/hooks/usePracticeTracker';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { translations } from '@/i18n/translations';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -89,6 +93,7 @@ export default function App() {
   });
   const backingController = useBackingTrack(showToast);
   const wakeLock = useWakeLock();
+  usePracticeTracker();
 
   const refreshLocalTabs = useCallback(async () => {
     const tabs = await listLocalTabs();
@@ -623,6 +628,12 @@ export default function App() {
 
       {/* Modals */}
       <TunerModal />
+      <TranscribeModal
+        onPreviewTex={handlePreviewTex}
+        onSaveTexToLibrary={handleSaveTexToLibrary}
+      />
+      <CapoHelperModal />
+      <PracticeStatsModal />
       <AlphaTexModal
         onPreviewTex={handlePreviewTex}
         onSaveTexToLibrary={handleSaveTexToLibrary}

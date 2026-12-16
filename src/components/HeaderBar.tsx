@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   AudioWaveform,
+  BarChart3,
   Code2,
   Eye,
   FolderOpen,
@@ -14,6 +15,7 @@ import {
   SlidersHorizontal,
   Sun,
   Target,
+  Wand2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -71,6 +73,8 @@ export function HeaderBar({
   const setShowAlphaTexModal = useStudioStore((s) => s.setShowAlphaTexModal);
   const setShowShortcutsModal = useStudioStore((s) => s.setShowShortcutsModal);
   const setShowTunerModal = useStudioStore((s) => s.setShowTunerModal);
+  const setShowTranscribeModal = useStudioStore((s) => s.setShowTranscribeModal);
+  const setShowStatsModal = useStudioStore((s) => s.setShowStatsModal);
 
   return (
     <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#121621]/95 px-3 backdrop-blur-md">
@@ -207,6 +211,17 @@ export function HeaderBar({
           <span className="hidden lg:inline">{t.tuner}</span>
         </button>
 
+        {/* Audio/MIDI Transcribe & DP Solver Button */}
+        <button
+          type="button"
+          onClick={() => setShowTranscribeModal(true)}
+          title={t.transcribeTooltip}
+          className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+        >
+          <Wand2 className="h-3.5 w-3.5 text-amber-400" />
+          <span className="hidden 2xl:inline">{t.transcribe}</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setShowAlphaTexModal(true)}
@@ -214,7 +229,17 @@ export function HeaderBar({
           className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
         >
           <Code2 className="h-3.5 w-3.5 text-sky-400" />
-          <span className="hidden xl:inline">AlphaTex</span>
+          <span className="hidden 2xl:inline">AlphaTex</span>
+        </button>
+
+        {/* Practice Heatmap & Stats Button */}
+        <button
+          type="button"
+          onClick={() => setShowStatsModal(true)}
+          title={t.practiceStatsTooltip}
+          className="hidden h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-emerald-300 md:flex"
+        >
+          <BarChart3 className="h-4 w-4 text-emerald-400" />
         </button>
 
         {/* Display Settings Popover */}
