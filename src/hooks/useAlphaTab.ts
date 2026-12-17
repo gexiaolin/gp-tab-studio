@@ -26,6 +26,7 @@ import type {
   TrackItem,
   TrackPref,
 } from '@/types/tab';
+import { fetchBuiltinBaseSoundFont } from '@/audio/rustSoundFontGenerator';
 import { midiToNoteName } from '@/utils/music';
 
 function applyPaperThemeColors(api: AlphaTabApi, theme: ScorePaperTheme) {
@@ -195,7 +196,10 @@ export interface AlphaTabController {
   setTrackSolo: (trackIndex: number, solo: boolean) => void;
   setTrackVolume: (trackIndex: number, volume: number) => void;
   setTrackTranspose: (trackIndex: number, semitones: number) => void;
-  applySoundFontData: (data: ArrayBuffer | null) => void;
+  applySoundFontData: (
+    data: ArrayBuffer | null,
+    options?: { layerOnBuiltin?: boolean }
+  ) => Promise<void>;
   printScore: () => void;
   downloadMidi: () => void;
   reloadActiveTab: (tab: StoredTab) => void;
@@ -801,15 +805,29 @@ export function useAlphaTab(
     useStudioStore.getState().updateTrack(trackIndex, { transpose: semitones });
   }, []);
 
-  const applySoundFontData = useCallback((data: ArrayBuffer | null) => {
-    const api = apiRef.current;
-    if (!api) return;
-    if (data) {
+  const applySoundFontData = useCallback(
+    async (data: ArrayBuffer | null, options?: { layerOnBuiltin?: boolean }) => {
+      const api = apiRef.current;
+      if (!api) return;
+      if (!data) {
+        api.loadSoundFontFromUrl(getDefaultSoundFontUrl(), false);
+        return;
+      }
+      if (options?.layerOnBuiltin) {
+        // Load Sonivox GM base first so Drums/Piano/Strings/Metronome remain intact,
+        // then layer our Rust Physical Guitar/Bass SF2 on top (alphaTab resolves presets last-wins!).
+        const baseSf2 = await fetchBuiltinBaseSoundFont();
+        if (apiRef.current !== api) return;
+        if (baseSf2) {
+          api.loadSoundFont(new Uint8Array(baseSf2), false);
+          api.loadSoundFont(new Uint8Array(data), true);
+          return;
+        }
+      }
       api.loadSoundFont(new Uint8Array(data), false);
-    } else {
-      api.loadSoundFontFromUrl(getDefaultSoundFontUrl(), false);
-    }
-  }, []);
+    },
+    []
+  );
 
   const printScore = useCallback(() => {
     apiRef.current?.print();

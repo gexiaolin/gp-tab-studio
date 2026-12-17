@@ -28,6 +28,8 @@ export interface StoredSoundFont {
   fileName: string;
   size: number;
   data: ArrayBuffer;
+  /** When true, layers on top of built-in Sonivox GM (e.g. Rust Physical Guitar packs covering GM 24–39) */
+  layerOnBuiltin?: boolean;
   createdAt: number;
 }
 

@@ -15,6 +15,14 @@ import { TrackMixerDrawer } from '@/components/TrackMixerDrawer';
 import { TranscribeModal } from '@/components/TranscribeModal';
 import { TunerModal } from '@/components/TunerModal';
 import { WaitModePanel } from '@/components/WaitModePanel';
+import {
+  downloadSf2Blob,
+  generateRustGuitarSf2,
+  loadSavedRustSf2Params,
+  RUST_SOUNDFONT_PROFILES,
+  saveRustSf2Params,
+  type RustSoundFontParams,
+} from '@/audio/rustSoundFontGenerator';
 import { DEMO_SCORES } from '@/data/demoScores';
 import {
   deleteCustomSoundFont,
@@ -42,7 +50,7 @@ import type {
   StoredSoundFont,
   StoredTab,
 } from '@/types/tab';
-import { detectTabFormat, stripFileExtension } from '@/utils/music';
+import { detectTabFormat, formatFileSize, stripFileExtension } from '@/utils/music';
 import {
   isTauriDesktop,
   nativePayloadToStoredTab,
@@ -55,6 +63,7 @@ import {
 } from '@/utils/tauriBridge';
 
 const DESKTOP_FOLDER_STORAGE_KEY = 'gp-tab-studio:desktop-folder';
+const ACTIVE_SF2_MODE_KEY = 'gp-tab-studio:active-sf2-mode';
 
 export default function App() {
   const scoreContainerRef = useRef<HTMLDivElement | null>(null);
@@ -73,6 +82,11 @@ export default function App() {
   });
   const [desktopFolderFiles, setDesktopFolderFiles] = useState<ScannedTabEntry[]>([]);
   const [isScanningFolder, setIsScanningFolder] = useState(false);
+
+  const [rustSf2Params, setRustSf2Params] = useState<RustSoundFontParams>(loadSavedRustSf2Params);
+  const [isGeneratingRustSf2, setIsGeneratingRustSf2] = useState(false);
+  const [rustSf2Meta, setRustSf2Meta] = useState<{ size: number; elapsedMs: number } | null>(null);
+  const rustAutoAppliedRef = useRef(false);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -528,8 +542,13 @@ export default function App() {
   const handleImportSoundFont = useCallback(
     async (file: File) => {
       const lower = file.name.toLowerCase();
+      const isZh = useStudioStore.getState().locale === 'zh';
       if (!lower.endsWith('.sf2') && !lower.endsWith('.sf3')) {
-        showToast('请选择 .sf2 或 .sf3 格式的 SoundFont 音色库');
+        showToast(
+          isZh
+            ? '请选择 .sf2 或 .sf3 格式的 SoundFont 音色库'
+            : 'Please choose a .sf2 or .sf3 SoundFont file'
+        );
         return;
       }
 
@@ -547,25 +566,124 @@ export default function App() {
       const store = useStudioStore.getState();
       store.setCustomSoundFonts(list);
       store.setActiveSoundFontId(sf.id);
-      controller.applySoundFontData(data);
-      showToast(`已切换音色库：${sf.name}`);
+      try {
+        window.localStorage.setItem(ACTIVE_SF2_MODE_KEY, sf.id);
+      } catch {
+        // Ignore storage errors
+      }
+      await controller.applySoundFontData(data, { layerOnBuiltin: sf.layerOnBuiltin });
+      showToast(isZh ? `已切换音色库：${sf.name}` : `Switched SoundFont: ${sf.name}`);
     },
     [controller, showToast]
   );
 
+  const handleApplyRustSoundFont = useCallback(
+    async (params: RustSoundFontParams, silent = false) => {
+      setRustSf2Params(params);
+      saveRustSf2Params(params);
+      setIsGeneratingRustSf2(true);
+      try {
+        const res = await generateRustGuitarSf2(params);
+        setRustSf2Meta({ size: res.size, elapsedMs: res.elapsedMs });
+        await controller.applySoundFontData(res.sf2, { layerOnBuiltin: true });
+        useStudioStore.getState().setActiveSoundFontId('rust-physical');
+        try {
+          window.localStorage.setItem(ACTIVE_SF2_MODE_KEY, 'rust-physical');
+        } catch {
+          // Ignore storage errors
+        }
+        if (!silent) {
+          const isZh = useStudioStore.getState().locale === 'zh';
+          const prof = RUST_SOUNDFONT_PROFILES.find((p) => p.id === params.styleId);
+          const styleLabel = prof ? (isZh ? prof.nameZh : prof.nameEn) : params.styleId;
+          showToast(
+            isZh
+              ? `⚡ Rust 物理建模「${styleLabel}」吉他音色已就绪（${formatFileSize(res.size)} · ${res.elapsedMs}ms）`
+              : `⚡ Rust Physical "${styleLabel}" SoundFont ready (${formatFileSize(res.size)} · ${res.elapsedMs}ms)`
+          );
+        }
+      } catch (err) {
+        if (!silent) {
+          const isZh = useStudioStore.getState().locale === 'zh';
+          showToast(
+            err instanceof Error
+              ? err.message
+              : isZh
+                ? 'Rust 音色库合成失败'
+                : 'Rust SoundFont synthesis failed'
+          );
+        }
+      } finally {
+        setIsGeneratingRustSf2(false);
+      }
+    },
+    [controller, showToast]
+  );
+
+  const handleExportRustSoundFont = useCallback(
+    async (params: RustSoundFontParams) => {
+      setIsGeneratingRustSf2(true);
+      try {
+        const res = await generateRustGuitarSf2(params);
+        setRustSf2Meta({ size: res.size, elapsedMs: res.elapsedMs });
+        const fileName = `gp-studio-rust-${params.styleId}.sf2`;
+        downloadSf2Blob(res.sf2, fileName);
+        const isZh = useStudioStore.getState().locale === 'zh';
+        showToast(
+          isZh
+            ? `已导出标准 SF2 音色库：${fileName}（${formatFileSize(res.size)}）`
+            : `Exported standard SF2 SoundFont: ${fileName} (${formatFileSize(res.size)})`
+        );
+      } catch (err) {
+        const isZh = useStudioStore.getState().locale === 'zh';
+        showToast(
+          err instanceof Error
+            ? err.message
+            : isZh
+              ? '导出 .sf2 失败'
+              : 'Failed to export .sf2'
+        );
+      } finally {
+        setIsGeneratingRustSf2(false);
+      }
+    },
+    [showToast]
+  );
+
+  // Restore Rust Physical Guitar SoundFont automatically once alphaTab player is ready if previously active
+  const playerReady = useStudioStore((s) => s.playerReady);
+  useEffect(() => {
+    if (!playerReady || rustAutoAppliedRef.current) return;
+    rustAutoAppliedRef.current = true;
+    try {
+      const savedMode = window.localStorage.getItem(ACTIVE_SF2_MODE_KEY);
+      if (savedMode === 'rust-physical') {
+        void handleApplyRustSoundFont(loadSavedRustSf2Params(), true);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [playerReady, handleApplyRustSoundFont]);
+
   const handleSelectSoundFont = useCallback(
     (id: string) => {
       const store = useStudioStore.getState();
+      const isZh = store.locale === 'zh';
       store.setActiveSoundFontId(id);
+      try {
+        window.localStorage.setItem(ACTIVE_SF2_MODE_KEY, id);
+      } catch {
+        // Ignore storage errors
+      }
       if (id === 'builtin') {
-        controller.applySoundFontData(null);
-        showToast('已切回默认 Sonivox GM 音色库');
+        void controller.applySoundFontData(null);
+        showToast(isZh ? '已切回默认 Sonivox GM 音色库' : 'Switched back to Sonivox GM');
         return;
       }
       const target = store.customSoundFonts.find((sf) => sf.id === id);
       if (target) {
-        controller.applySoundFontData(target.data);
-        showToast(`已切换音色库：${target.name}`);
+        void controller.applySoundFontData(target.data, { layerOnBuiltin: target.layerOnBuiltin });
+        showToast(isZh ? `已切换音色库：${target.name}` : `Switched SoundFont: ${target.name}`);
       }
     },
     [controller, showToast]
@@ -579,9 +697,15 @@ export default function App() {
       store.setCustomSoundFonts(list);
       if (store.activeSoundFontId === id) {
         store.setActiveSoundFontId('builtin');
-        controller.applySoundFontData(null);
+        try {
+          window.localStorage.setItem(ACTIVE_SF2_MODE_KEY, 'builtin');
+        } catch {
+          // Ignore storage errors
+        }
+        void controller.applySoundFontData(null);
       }
-      showToast('已删除自定义音色库');
+      const isZh = store.locale === 'zh';
+      showToast(isZh ? '已删除自定义音色库' : 'Deleted custom SoundFont');
     },
     [controller, showToast]
   );
@@ -661,6 +785,12 @@ export default function App() {
           onImportSoundFont={handleImportSoundFont}
           onSelectSoundFont={handleSelectSoundFont}
           onDeleteSoundFont={handleDeleteSoundFont}
+          rustSf2Params={rustSf2Params}
+          onChangeRustSf2Params={setRustSf2Params}
+          isGeneratingRustSf2={isGeneratingRustSf2}
+          rustSf2Meta={rustSf2Meta}
+          onApplyRustSoundFont={handleApplyRustSoundFont}
+          onExportRustSoundFont={handleExportRustSoundFont}
         />
       </div>
 

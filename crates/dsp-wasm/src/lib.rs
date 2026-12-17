@@ -8,11 +8,13 @@
 //! 4. Tab engine: note segmentation + Viterbi DP fingering solver (see `tab_engine`)
 //! 5. Standard MIDI File (SMF Type 0/1) multi-tempo binary parser (see `midi_parser`)
 //! 6. Real-time Guitar Amp front-end (Noise Gate + 2x Oversampled Tube Preamp + IRs, see `amp_dsp`)
+//! 7. Physical-Modeling Guitar & Bass SoundFont 2 (.sf2) Synthesizer (see `sf2_synth`)
 
 #![allow(static_mut_refs)]
 
 pub mod amp_dsp;
 pub mod midi_parser;
+pub mod sf2_synth;
 pub mod tab_engine;
 
 #[cfg(target_feature = "simd128")]

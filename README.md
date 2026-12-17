@@ -19,6 +19,7 @@
 ## ✨ 核心亮点 / Highlights
 
 ### ⚡ Rust WASM (SIMD128 + FFT) 全栈音频 DSP 与制谱引擎（v1.0.1 – v1.1.0）
+- **Rust WASM 本地物理建模吉他 SoundFont 2（`.sf2`）合成工坊（v1.1.0）**：无需上网找音色库，直接通过扩展 Karplus-Strong 物理拨弦（三次 Hermite 分数延迟 `< 0.1` 音分精度）+ 声学琴体共振 + 2x 过采样电子管/箱体建模，在后台 Worker 离线生成覆盖 **GM 24–39 全部 16 种木吉他、电吉他与贝斯** 的标准 `.sf2` 音色包；支持一键切换 **标准全能 / 清亮指弹 / 温暖蓝调 / 现代摇滚**、微调「弦亮 / 共鸣 / 失真」参数、分层叠加保留默认鼓组及其他乐器，并支持**一键导出标准 `.sf2` 文件**；
 - **Rust WASM 全流程制谱与多变速 MIDI 引擎（v1.1.0）**：将音符切分、IOI 节拍估算、**多变速标准 MIDI（SMF Type 0/1）二进制解析器**与 **Viterbi 动态规划最优吉他指法求解器**全部迁移至后台 Web Worker 的 Rust WASM；扒谱面板支持拖放音频/MIDI 文件，并在切换目标把位或调弦时 **< 1ms 实时重算指法**；
 - **Rust WASM 实时电吉他箱头前级 + 滞回降噪门（v1.1.0）**：在独立 `AudioWorklet` 中以零 GC Rust WASM 实现**滞回降噪门（Hysteresis Noise Gate）+ 2x 过采样非对称电子管过载/双级失真前级**，箱体 IR 与立体声大厅混响 IR 同步由 Rust 生成；箱头旋钮参数自动持久化、支持预设高亮与自定义 `.wav` IR 自由切换；
 - **Rust WASM SIMD128 实时 WSOLA + PLL 软锁相**：将 `AudioWorklet` 内的 WSOLA 互相关搜索、Hann 窗叠加、波形峰值提取与时钟同步迁移至零依赖 Rust WebAssembly（`crates/dsp-wasm`，`simd128` 向量化，单块 128 采样均值耗时仅 **`~0.01 ms`**、零 GC 停顿），并以 **PLL 平滑软锁相 + 交叉淡变跳转** 替代硬切缓冲，彻底消除开伴奏时的卡顿与咔哒声；
