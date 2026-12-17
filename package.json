@@ -1,7 +1,7 @@
 {
   "name": "gp-tab-studio",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Local-first open-source Guitar Pro (GP3/GP4/GP5/GPX/GP) & AlphaTex tab viewer, player, and practice studio.",
   "type": "module",
   "scripts": {

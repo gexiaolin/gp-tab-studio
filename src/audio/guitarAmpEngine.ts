@@ -1,8 +1,15 @@
+import { AMP_WORKLET_CODE } from '@/audio/ampWorkletCode';
+import { fetchDspWasmBytes } from '@/audio/dspWasmLoader';
+
 export type AmpChannel = 'clean' | 'crunch' | 'lead';
 export type CabPresetId = 'twin-1x12' | 'vintage-4x12' | 'metal-4x12' | 'custom';
 export type DelaySubdivision = '1/4' | '1/8d' | '1/8' | '1/16';
+export type AmpDspEngineKind = 'rust-wasm' | 'js';
 
 export interface PedalboardConfig {
+  // Hysteresis Noise Gate (Rust WASM AudioWorklet)
+  gateEnabled: boolean;
+  gateThresholdDb: number; // -70..-18 dB
   // Overdrive stompbox
   overdriveEnabled: boolean;
   overdriveDrive: number; // 0..1
@@ -39,6 +46,8 @@ export interface TonePreset {
 }
 
 export const DEFAULT_PEDALBOARD_CONFIG: PedalboardConfig = {
+  gateEnabled: true,
+  gateThresholdDb: -48,
   overdriveEnabled: false,
   overdriveDrive: 0.45,
   overdriveTone: 0.55,
@@ -68,6 +77,8 @@ export const TONE_PRESETS: TonePreset[] = [
     nameZh: '清亮晶莹 Clean',
     nameEn: 'Shimmer Clean',
     config: {
+      gateEnabled: false,
+      gateThresholdDb: -54,
       overdriveEnabled: false,
       ampChannel: 'clean',
       ampGain: 0.25,
@@ -89,6 +100,8 @@ export const TONE_PRESETS: TonePreset[] = [
     nameZh: '德州蓝调过载',
     nameEn: 'Texas Blues Crunch',
     config: {
+      gateEnabled: true,
+      gateThresholdDb: -50,
       overdriveEnabled: true,
       overdriveDrive: 0.52,
       overdriveTone: 0.6,
@@ -108,6 +121,8 @@ export const TONE_PRESETS: TonePreset[] = [
     nameZh: '经典摇滚 Solo',
     nameEn: 'Classic Rock Lead',
     config: {
+      gateEnabled: true,
+      gateThresholdDb: -46,
       overdriveEnabled: true,
       overdriveDrive: 0.65,
       overdriveTone: 0.58,
@@ -131,6 +146,8 @@ export const TONE_PRESETS: TonePreset[] = [
     nameZh: '现代高增益失真',
     nameEn: 'Modern High-Gain',
     config: {
+      gateEnabled: true,
+      gateThresholdDb: -40,
       overdriveEnabled: true,
       overdriveDrive: 0.35,
       overdriveTone: 0.72,
@@ -150,6 +167,8 @@ export const TONE_PRESETS: TonePreset[] = [
     nameZh: '氛围后摇空间系',
     nameEn: 'Ambient Post-Rock',
     config: {
+      gateEnabled: false,
+      gateThresholdDb: -54,
       overdriveEnabled: false,
       ampChannel: 'clean',
       ampGain: 0.3,
@@ -178,6 +197,36 @@ export function computeSyncedDelaySec(effectiveBpm: number, sub: DelaySubdivisio
   return Math.max(0.04, Math.min(1.8, sec));
 }
 
+interface AmpIrWasmExports {
+  memory: WebAssembly.Memory;
+  amp_gen_cab_ir?: (presetId: number, sampleRate: number) => number;
+  amp_gen_reverb_ir?: (sampleRate: number) => number;
+  amp_ir_l_ptr?: () => number;
+  amp_ir_r_ptr?: () => number;
+  amp_release_ir?: () => void;
+}
+
+let cachedIrWasmPromise: Promise<AmpIrWasmExports | null> | null = null;
+
+async function ensureIrWasm(): Promise<AmpIrWasmExports | null> {
+  if (cachedIrWasmPromise) return cachedIrWasmPromise;
+  cachedIrWasmPromise = (async () => {
+    try {
+      const bytes = await fetchDspWasmBytes();
+      if (!bytes || typeof WebAssembly === 'undefined') return null;
+      const { instance } = await WebAssembly.instantiate(bytes, {});
+      const ex = instance.exports as unknown as AmpIrWasmExports;
+      if (typeof ex.amp_gen_cab_ir === 'function' && typeof ex.amp_gen_reverb_ir === 'function') {
+        return ex;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  })();
+  return cachedIrWasmPromise;
+}
+
 function makeTubeCurve(amount: number, asymmetric = false): Float32Array<ArrayBuffer> {
   const samples = 2048;
   const curve = new Float32Array(new ArrayBuffer(samples * 4));
@@ -193,22 +242,56 @@ function makeTubeCurve(amount: number, asymmetric = false): Float32Array<ArrayBu
   return curve;
 }
 
-/**
- * Generates an acoustic-matched synthetic guitar cabinet impulse response
- * (modeling speaker cone resonance, low-end roll-off, and high-frequency fizz cut).
- */
-function buildSyntheticCabinetIr(ctx: AudioContext, preset: Exclude<CabPresetId, 'custom'>): AudioBuffer {
-  const sampleRate = ctx.sampleRate;
-  const length = Math.floor(sampleRate * 0.028); // 28ms speaker cabinet IR
-  const buffer = ctx.createBuffer(2, length, sampleRate);
+const CAB_PRESET_ID: Record<Exclude<CabPresetId, 'custom'>, number> = {
+  'twin-1x12': 0,
+  'vintage-4x12': 1,
+  'metal-4x12': 2,
+};
 
+const CHANNEL_TO_ID: Record<AmpChannel, number> = {
+  clean: 0,
+  crunch: 1,
+  lead: 2,
+};
+
+/**
+ * Generates an acoustic-matched synthetic guitar cabinet impulse response,
+ * delegating to Rust WASM (`amp_gen_cab_ir`) when available with JS fallback.
+ */
+function buildSyntheticCabinetIr(
+  ctx: AudioContext,
+  preset: Exclude<CabPresetId, 'custom'>,
+  irWasm: AmpIrWasmExports | null
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate;
+  if (
+    irWasm &&
+    typeof irWasm.amp_gen_cab_ir === 'function' &&
+    typeof irWasm.amp_ir_l_ptr === 'function' &&
+    typeof irWasm.amp_ir_r_ptr === 'function'
+  ) {
+    const len = irWasm.amp_gen_cab_ir(CAB_PRESET_ID[preset], sampleRate);
+    if (len > 0) {
+      const buffer = ctx.createBuffer(2, len, sampleRate);
+      buffer
+        .getChannelData(0)
+        .set(new Float32Array(irWasm.memory.buffer, irWasm.amp_ir_l_ptr(), len));
+      buffer
+        .getChannelData(1)
+        .set(new Float32Array(irWasm.memory.buffer, irWasm.amp_ir_r_ptr(), len));
+      irWasm.amp_release_ir?.();
+      return buffer;
+    }
+  }
+
+  const length = Math.floor(sampleRate * 0.028);
+  const buffer = ctx.createBuffer(2, length, sampleRate);
   const l = buffer.getChannelData(0);
   const r = buffer.getChannelData(1);
 
   const resFreq = preset === 'twin-1x12' ? 140 : preset === 'vintage-4x12' ? 115 : 98;
   const midBumpFreq = preset === 'twin-1x12' ? 2400 : preset === 'vintage-4x12' ? 1700 : 2800;
   const damping = preset === 'twin-1x12' ? 165 : preset === 'vintage-4x12' ? 190 : 220;
-
   let lpL = 0;
   let lpR = 0;
   const lpAlpha = preset === 'twin-1x12' ? 0.42 : preset === 'vintage-4x12' ? 0.34 : 0.38;
@@ -221,17 +304,10 @@ function buildSyntheticCabinetIr(ctx: AudioContext, preset: Exclude<CabPresetId,
       Math.sin(2 * Math.PI * resFreq * t) * 0.24 * env +
       Math.sin(2 * Math.PI * midBumpFreq * t) * 0.16 * Math.exp(-t * (damping * 1.8)) +
       Math.sin(2 * Math.PI * (resFreq * 3.1) * t) * 0.09 * env;
-
-    // Gentle early cab reflection for stereo width
     const reflL = i === Math.floor(sampleRate * 0.0021) ? 0.16 : 0;
     const reflR = i === Math.floor(sampleRate * 0.0028) ? -0.15 : 0;
-
-    const rawL = dirac + body + reflL;
-    const rawR = dirac + body * 0.96 + reflR;
-
-    lpL = lpL + lpAlpha * (rawL - lpL);
-    lpR = lpR + lpAlpha * (rawR - lpR);
-
+    lpL += lpAlpha * (dirac + body + reflL - lpL);
+    lpR += lpAlpha * (dirac + body * 0.96 + reflR - lpR);
     l[i] = lpL;
     r[i] = lpR;
   }
@@ -239,9 +315,29 @@ function buildSyntheticCabinetIr(ctx: AudioContext, preset: Exclude<CabPresetId,
   return buffer;
 }
 
-/** Generates a lush algorithmic stereo hall reverb impulse response */
-function buildStudioReverbIr(ctx: AudioContext): AudioBuffer {
+/** Generates a lush algorithmic stereo hall reverb IR (Rust WASM fast path + JS fallback) */
+function buildStudioReverbIr(ctx: AudioContext, irWasm: AmpIrWasmExports | null): AudioBuffer {
   const sampleRate = ctx.sampleRate;
+  if (
+    irWasm &&
+    typeof irWasm.amp_gen_reverb_ir === 'function' &&
+    typeof irWasm.amp_ir_l_ptr === 'function' &&
+    typeof irWasm.amp_ir_r_ptr === 'function'
+  ) {
+    const len = irWasm.amp_gen_reverb_ir(sampleRate);
+    if (len > 0) {
+      const buffer = ctx.createBuffer(2, len, sampleRate);
+      buffer
+        .getChannelData(0)
+        .set(new Float32Array(irWasm.memory.buffer, irWasm.amp_ir_l_ptr(), len));
+      buffer
+        .getChannelData(1)
+        .set(new Float32Array(irWasm.memory.buffer, irWasm.amp_ir_r_ptr(), len));
+      irWasm.amp_release_ir?.();
+      return buffer;
+    }
+  }
+
   const length = Math.floor(sampleRate * 1.9);
   const buffer = ctx.createBuffer(2, length, sampleRate);
   let seed = 424242;
@@ -257,7 +353,7 @@ function buildStudioReverbIr(ctx: AudioContext): AudioBuffer {
       const t = i / sampleRate;
       const env = Math.pow(1 - i / length, 2.6) * Math.exp(-t * 1.7);
       const n = rand() * env;
-      lp = lp + 0.28 * (n - lp);
+      lp += 0.28 * (n - lp);
       data[i] = lp * 0.55;
     }
   }
@@ -266,8 +362,9 @@ function buildStudioReverbIr(ctx: AudioContext): AudioBuffer {
 
 /**
  * Complete real-time Guitar Pedalboard & Amp Simulator Web Audio engine.
- * Supports live audio interface / mic monitoring AND a built-in DI test riff
- * so users can audition all pedals, cab IRs, and BPM-synced delay with 1 click.
+ * Front-end Noise Gate + 2x Oversampled Tube Overdrive + Dual-Stage Tube Preamp run inside
+ * a zero-allocation Rust WASM AudioWorklet when available, paired with native C++ Web Audio
+ * 3-Band EQ, Cabinet IR Convolver, BPM-Synced Stereo Delay, and Studio Hall Reverb.
  */
 export class GuitarAmpEngine {
   private ctx: AudioContext | null = null;
@@ -275,19 +372,32 @@ export class GuitarAmpEngine {
   private micSource: MediaStreamAudioSourceNode | null = null;
 
   private inputNode: GainNode | null = null;
+
+  // Rust WASM front-end worklet
+  private ampWorkletNode: AudioWorkletNode | null = null;
+  private ampWorkletBlobUrl: string | null = null;
+  private dspEngine: AmpDspEngineKind = 'js';
+  private gateOpen = true;
+  private irWasm: AmpIrWasmExports | null = null;
+  private onEngineStatus?: (info: { dspEngine: AmpDspEngineKind; gateOpen: boolean }) => void;
+
+  // JS fallback WaveShaper chain (used only if AudioWorklet / WASM unavailable)
   private odShaper: WaveShaperNode | null = null;
   private odToneFilter: BiquadFilterNode | null = null;
   private odWetGain: GainNode | null = null;
   private odDryGain: GainNode | null = null;
-
   private ampPreGain: GainNode | null = null;
   private ampShaper: WaveShaperNode | null = null;
-  private eqBass: BiquadFilterNode | null = null;
-  private eqMid: BiquadFilterNode | null = null;
-  private eqTreble: BiquadFilterNode | null = null;
   private ampMasterGain: GainNode | null = null;
   private ampWetGain: GainNode | null = null;
   private ampDryGain: GainNode | null = null;
+  private lastOdDriveKey = -1;
+  private lastAmpCurveKey = '';
+
+  // Shared EQ, Cabinet IR, Stereo Delay, Reverb & Safety Limiter
+  private eqBass: BiquadFilterNode | null = null;
+  private eqMid: BiquadFilterNode | null = null;
+  private eqTreble: BiquadFilterNode | null = null;
 
   private cabConvolver: ConvolverNode | null = null;
   private cabPostLowpass: BiquadFilterNode | null = null;
@@ -310,6 +420,74 @@ export class GuitarAmpEngine {
   private testRiffTimer: number | null = null;
   private testRiffStep = 0;
 
+  setStatusListener(
+    listener: (info: { dspEngine: AmpDspEngineKind; gateOpen: boolean }) => void
+  ): void {
+    this.onEngineStatus = listener;
+  }
+
+  getDspEngine(): AmpDspEngineKind {
+    return this.dspEngine;
+  }
+
+  isGateOpen(): boolean {
+    return this.gateOpen;
+  }
+
+  private async tryInitRustFrontEnd(ctx: AudioContext): Promise<AudioWorkletNode | null> {
+    if (!ctx.audioWorklet) return null;
+    try {
+      const wasmBytes = await fetchDspWasmBytes();
+      if (!wasmBytes) return null;
+
+      const blob = new Blob([AMP_WORKLET_CODE], { type: 'application/javascript' });
+      this.ampWorkletBlobUrl = URL.createObjectURL(blob);
+      await ctx.audioWorklet.addModule(this.ampWorkletBlobUrl);
+
+      const node = new AudioWorkletNode(ctx, 'guitar-amp-frontend-processor', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+      });
+
+      const engineKind = await new Promise<AmpDspEngineKind>((resolve) => {
+        let settled = false;
+        const finish = (kind: AmpDspEngineKind) => {
+          if (!settled) {
+            settled = true;
+            resolve(kind);
+          }
+        };
+        const timer = window.setTimeout(() => finish('js'), 1500);
+        node.port.onmessage = (
+          evt: MessageEvent<{ type?: string; engine?: AmpDspEngineKind; gateOpen?: boolean }>
+        ) => {
+          if (evt.data?.type === 'wasm-ready') {
+            window.clearTimeout(timer);
+            finish(evt.data.engine === 'rust-wasm' ? 'rust-wasm' : 'js');
+          } else if (evt.data?.type === 'status' && typeof evt.data.gateOpen === 'boolean') {
+            if (evt.data.gateOpen !== this.gateOpen) {
+              this.gateOpen = evt.data.gateOpen;
+              this.onEngineStatus?.({ dspEngine: this.dspEngine, gateOpen: this.gateOpen });
+            }
+          }
+        };
+        node.port.postMessage({ type: 'init-wasm', wasmBytes }, [wasmBytes]);
+      });
+
+      if (engineKind === 'rust-wasm') {
+        this.dspEngine = 'rust-wasm';
+        this.onEngineStatus?.({ dspEngine: 'rust-wasm', gateOpen: this.gateOpen });
+        return node;
+      }
+
+      node.disconnect();
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   private async ensureGraph(): Promise<AudioContext> {
     if (this.ctx && this.ctx.state !== 'closed' && this.inputNode) {
       if (this.ctx.state === 'suspended') {
@@ -324,52 +502,15 @@ export class GuitarAmpEngine {
     const ctx = new AudioCtx({ latencyHint: 'interactive' });
     this.ctx = ctx;
 
+    this.irWasm = await ensureIrWasm();
+
     // 0. Input Bus
     const inputNode = ctx.createGain();
     inputNode.gain.value = 1.0;
     this.inputNode = inputNode;
 
-    // 1. Overdrive (Tube Screamer style mid-hump + asymmetric soft clip)
-    const odPreFilter = ctx.createBiquadFilter();
-    odPreFilter.type = 'peaking';
-    odPreFilter.frequency.value = 720;
-    odPreFilter.Q.value = 1.2;
-    odPreFilter.gain.value = 5.5;
-
-    const odShaper = ctx.createWaveShaper();
-    odShaper.oversample = '4x';
-
-    const odToneFilter = ctx.createBiquadFilter();
-    odToneFilter.type = 'lowpass';
-    odToneFilter.frequency.value = 3800;
-
-    const odWetGain = ctx.createGain();
-    const odDryGain = ctx.createGain();
-    const odOutNode = ctx.createGain();
-
-    inputNode.connect(odPreFilter);
-    odPreFilter.connect(odShaper);
-    odShaper.connect(odToneFilter);
-    odToneFilter.connect(odWetGain);
-    odWetGain.connect(odOutNode);
-
-    inputNode.connect(odDryGain);
-    odDryGain.connect(odOutNode);
-
-    this.odShaper = odShaper;
-    this.odToneFilter = odToneFilter;
-    this.odWetGain = odWetGain;
-    this.odDryGain = odDryGain;
-
-    // 2. Amp Head (Pre-HPF + WaveShaper + 3-Band EQ + Master)
-    const ampHighPass = ctx.createBiquadFilter();
-    ampHighPass.type = 'highpass';
-    ampHighPass.frequency.value = 75;
-
-    const ampPreGain = ctx.createGain();
-    const ampShaper = ctx.createWaveShaper();
-    ampShaper.oversample = '4x';
-
+    // 1 + 2. Front-End: Rust WASM AudioWorklet (Noise Gate + 2x Oversampled Tube OD & Amp Preamp)
+    // OR automatic fallback to native Web Audio WaveShaper chain.
     const eqBass = ctx.createBiquadFilter();
     eqBass.type = 'lowshelf';
     eqBass.frequency.value = 115;
@@ -383,32 +524,86 @@ export class GuitarAmpEngine {
     eqTreble.type = 'highshelf';
     eqTreble.frequency.value = 3100;
 
-    const ampMasterGain = ctx.createGain();
-    const ampWetGain = ctx.createGain();
-    const ampDryGain = ctx.createGain();
     const ampOutNode = ctx.createGain();
 
-    odOutNode.connect(ampHighPass);
-    ampHighPass.connect(ampPreGain);
-    ampPreGain.connect(ampShaper);
-    ampShaper.connect(eqBass);
-    eqBass.connect(eqMid);
-    eqMid.connect(eqTreble);
-    eqTreble.connect(ampMasterGain);
-    ampMasterGain.connect(ampWetGain);
-    ampWetGain.connect(ampOutNode);
+    const rustNode = await this.tryInitRustFrontEnd(ctx);
+    if (rustNode) {
+      this.ampWorkletNode = rustNode;
+      inputNode.connect(rustNode);
+      rustNode.connect(eqBass);
+      eqBass.connect(eqMid);
+      eqMid.connect(eqTreble);
+      eqTreble.connect(ampOutNode);
+    } else {
+      this.dspEngine = 'js';
+      this.onEngineStatus?.({ dspEngine: 'js', gateOpen: true });
 
-    odOutNode.connect(ampDryGain);
-    ampDryGain.connect(ampOutNode);
+      // Fallback Overdrive
+      const odPreFilter = ctx.createBiquadFilter();
+      odPreFilter.type = 'peaking';
+      odPreFilter.frequency.value = 720;
+      odPreFilter.Q.value = 1.2;
+      odPreFilter.gain.value = 5.5;
 
-    this.ampPreGain = ampPreGain;
-    this.ampShaper = ampShaper;
+      const odShaper = ctx.createWaveShaper();
+      odShaper.oversample = '4x';
+
+      const odToneFilter = ctx.createBiquadFilter();
+      odToneFilter.type = 'lowpass';
+      odToneFilter.frequency.value = 3800;
+
+      const odWetGain = ctx.createGain();
+      const odDryGain = ctx.createGain();
+      const odOutNode = ctx.createGain();
+
+      inputNode.connect(odPreFilter);
+      odPreFilter.connect(odShaper);
+      odShaper.connect(odToneFilter);
+      odToneFilter.connect(odWetGain);
+      odWetGain.connect(odOutNode);
+      inputNode.connect(odDryGain);
+      odDryGain.connect(odOutNode);
+
+      this.odShaper = odShaper;
+      this.odToneFilter = odToneFilter;
+      this.odWetGain = odWetGain;
+      this.odDryGain = odDryGain;
+
+      // Fallback Amp Head
+      const ampHighPass = ctx.createBiquadFilter();
+      ampHighPass.type = 'highpass';
+      ampHighPass.frequency.value = 75;
+
+      const ampPreGain = ctx.createGain();
+      const ampShaper = ctx.createWaveShaper();
+      ampShaper.oversample = '4x';
+      const ampMasterGain = ctx.createGain();
+      const ampWetGain = ctx.createGain();
+      const ampDryGain = ctx.createGain();
+
+      odOutNode.connect(ampHighPass);
+      ampHighPass.connect(ampPreGain);
+      ampPreGain.connect(ampShaper);
+      ampShaper.connect(eqBass);
+      eqBass.connect(eqMid);
+      eqMid.connect(eqTreble);
+      eqTreble.connect(ampMasterGain);
+      ampMasterGain.connect(ampWetGain);
+      ampWetGain.connect(ampOutNode);
+
+      odOutNode.connect(ampDryGain);
+      ampDryGain.connect(ampOutNode);
+
+      this.ampPreGain = ampPreGain;
+      this.ampShaper = ampShaper;
+      this.ampMasterGain = ampMasterGain;
+      this.ampWetGain = ampWetGain;
+      this.ampDryGain = ampDryGain;
+    }
+
     this.eqBass = eqBass;
     this.eqMid = eqMid;
     this.eqTreble = eqTreble;
-    this.ampMasterGain = ampMasterGain;
-    this.ampWetGain = ampWetGain;
-    this.ampDryGain = ampDryGain;
 
     // 3. Cabinet IR Convolver + Fizz Tamer
     const cabConvolver = ctx.createConvolver();
@@ -424,7 +619,6 @@ export class GuitarAmpEngine {
     cabConvolver.connect(cabPostLowpass);
     cabPostLowpass.connect(cabWetGain);
     cabWetGain.connect(cabOutNode);
-
     ampOutNode.connect(cabDryGain);
     cabDryGain.connect(cabOutNode);
 
@@ -444,10 +638,7 @@ export class GuitarAmpEngine {
     const delayMerger = ctx.createChannelMerger(2);
     const delayOutNode = ctx.createGain();
 
-    // Dry path straight through
     cabOutNode.connect(delayOutNode);
-
-    // Wet stereo echo loop
     cabOutNode.connect(delayNodeL);
     delayNodeL.connect(delayDampFilter);
     delayDampFilter.connect(delayFeedbackGain);
@@ -464,9 +655,9 @@ export class GuitarAmpEngine {
     this.delayFeedbackGain = delayFeedbackGain;
     this.delayWetGain = delayWetGain;
 
-    // 5. Studio Hall Reverb
+    // 5. Studio Hall Reverb (IR generated in Rust WASM when available)
     const reverbConvolver = ctx.createConvolver();
-    reverbConvolver.buffer = buildStudioReverbIr(ctx);
+    reverbConvolver.buffer = buildStudioReverbIr(ctx, this.irWasm);
     const reverbWetGain = ctx.createGain();
 
     // 6. Master Safety Limiter + Level Meter
@@ -503,46 +694,69 @@ export class GuitarAmpEngine {
     const now = this.ctx.currentTime;
     const cfg = this.config;
 
-    // 1. Overdrive
-    if (this.odShaper && this.odToneFilter && this.odWetGain && this.odDryGain) {
-      this.odShaper.curve = makeTubeCurve(2.2 + cfg.overdriveDrive * 10, true);
-      this.odToneFilter.frequency.setTargetAtTime(1600 + cfg.overdriveTone * 4400, now, 0.02);
-      this.odWetGain.gain.setTargetAtTime(cfg.overdriveEnabled ? 0.95 : 0, now, 0.015);
-      this.odDryGain.gain.setTargetAtTime(cfg.overdriveEnabled ? 0 : 1.0, now, 0.015);
+    // 1 + 2. Rust WASM Front-End OR JS Fallback
+    if (this.ampWorkletNode && this.dspEngine === 'rust-wasm') {
+      this.ampWorkletNode.port.postMessage({
+        type: 'params',
+        gateEnabled: cfg.gateEnabled,
+        gateThresholdDb: cfg.gateThresholdDb,
+        overdriveEnabled: cfg.overdriveEnabled,
+        overdriveDrive: cfg.overdriveDrive,
+        overdriveTone: cfg.overdriveTone,
+        ampEnabled: cfg.ampEnabled,
+        ampChannelId: CHANNEL_TO_ID[cfg.ampChannel],
+        ampGain: cfg.ampGain,
+        ampMaster: cfg.ampMaster,
+      });
+    } else {
+      // JS Fallback Overdrive (cache curve to avoid audio clicks on unrelated knob tweaks!)
+      if (this.odShaper && this.odToneFilter && this.odWetGain && this.odDryGain) {
+        if (Math.abs(cfg.overdriveDrive - this.lastOdDriveKey) > 0.001) {
+          this.odShaper.curve = makeTubeCurve(2.2 + cfg.overdriveDrive * 10, true);
+          this.lastOdDriveKey = cfg.overdriveDrive;
+        }
+        this.odToneFilter.frequency.setTargetAtTime(1600 + cfg.overdriveTone * 4400, now, 0.02);
+        this.odWetGain.gain.setTargetAtTime(cfg.overdriveEnabled ? 0.95 : 0, now, 0.015);
+        this.odDryGain.gain.setTargetAtTime(cfg.overdriveEnabled ? 0 : 1.0, now, 0.015);
+      }
+
+      // JS Fallback Amp Head
+      if (
+        this.ampPreGain &&
+        this.ampShaper &&
+        this.ampMasterGain &&
+        this.ampWetGain &&
+        this.ampDryGain
+      ) {
+        const channelMult =
+          cfg.ampChannel === 'clean' ? 1.5 : cfg.ampChannel === 'crunch' ? 6.5 : 18.0;
+        const preGain =
+          cfg.ampChannel === 'clean'
+            ? 0.8 + cfg.ampGain * 1.4
+            : cfg.ampChannel === 'crunch'
+              ? 1.4 + cfg.ampGain * 4.5
+              : 2.5 + cfg.ampGain * 8.5;
+
+        this.ampPreGain.gain.setTargetAtTime(preGain, now, 0.02);
+        const ampCurveKey = `${cfg.ampChannel}:${cfg.ampGain.toFixed(3)}`;
+        if (ampCurveKey !== this.lastAmpCurveKey) {
+          this.ampShaper.curve = makeTubeCurve(channelMult * (0.5 + cfg.ampGain), true);
+          this.lastAmpCurveKey = ampCurveKey;
+        }
+        const channelComp =
+          cfg.ampChannel === 'clean' ? 0.95 : cfg.ampChannel === 'crunch' ? 0.58 : 0.42;
+        this.ampMasterGain.gain.setTargetAtTime(cfg.ampMaster * channelComp, now, 0.02);
+        this.ampWetGain.gain.setTargetAtTime(cfg.ampEnabled ? 1.0 : 0, now, 0.015);
+        this.ampDryGain.gain.setTargetAtTime(cfg.ampEnabled ? 0 : 1.0, now, 0.015);
+      }
     }
 
-    // 2. Amp Head
-    if (
-      this.ampPreGain &&
-      this.ampShaper &&
-      this.eqBass &&
-      this.eqMid &&
-      this.eqTreble &&
-      this.ampMasterGain &&
-      this.ampWetGain &&
-      this.ampDryGain
-    ) {
-      const channelMult =
-        cfg.ampChannel === 'clean' ? 1.5 : cfg.ampChannel === 'crunch' ? 6.5 : 18.0;
-      const preGain =
-        cfg.ampChannel === 'clean'
-          ? 0.8 + cfg.ampGain * 1.4
-          : cfg.ampChannel === 'crunch'
-            ? 1.4 + cfg.ampGain * 4.5
-            : 2.5 + cfg.ampGain * 8.5;
-
-      this.ampPreGain.gain.setTargetAtTime(preGain, now, 0.02);
-      this.ampShaper.curve = makeTubeCurve(channelMult * (0.5 + cfg.ampGain), true);
-      this.eqBass.gain.setTargetAtTime(cfg.ampBass, now, 0.02);
-      this.eqMid.gain.setTargetAtTime(cfg.ampMid, now, 0.02);
-      this.eqTreble.gain.setTargetAtTime(cfg.ampTreble, now, 0.02);
-
-      // Auto-level compensation so High-Gain isn't 10x louder than Clean
-      const channelComp =
-        cfg.ampChannel === 'clean' ? 0.95 : cfg.ampChannel === 'crunch' ? 0.58 : 0.42;
-      this.ampMasterGain.gain.setTargetAtTime(cfg.ampMaster * channelComp, now, 0.02);
-      this.ampWetGain.gain.setTargetAtTime(cfg.ampEnabled ? 1.0 : 0, now, 0.015);
-      this.ampDryGain.gain.setTargetAtTime(cfg.ampEnabled ? 0 : 1.0, now, 0.015);
+    // Shared 3-Band Amp Tone Stack EQ (flattened when Amp Head is bypassed in Rust path)
+    if (this.eqBass && this.eqMid && this.eqTreble) {
+      const eqActive = cfg.ampEnabled;
+      this.eqBass.gain.setTargetAtTime(eqActive ? cfg.ampBass : 0, now, 0.02);
+      this.eqMid.gain.setTargetAtTime(eqActive ? cfg.ampMid : 0, now, 0.02);
+      this.eqTreble.gain.setTargetAtTime(eqActive ? cfg.ampTreble : 0, now, 0.02);
     }
 
     // 3. Cabinet IR
@@ -552,7 +766,7 @@ export class GuitarAmpEngine {
           this.cabConvolver.buffer = this.customIrBuffer;
         } else {
           const synthPreset = cfg.cabPreset === 'custom' ? 'vintage-4x12' : cfg.cabPreset;
-          this.cabConvolver.buffer = buildSyntheticCabinetIr(this.ctx, synthPreset);
+          this.cabConvolver.buffer = buildSyntheticCabinetIr(this.ctx, synthPreset, this.irWasm);
         }
         this.lastCabPreset = cfg.cabPreset;
       }
@@ -571,7 +785,6 @@ export class GuitarAmpEngine {
         ? computeSyncedDelaySec(this.effectiveBpm, cfg.delaySubdivision)
         : Math.max(0.05, Math.min(1.5, cfg.delayManualMs / 1000));
       this.delayNodeL.delayTime.setTargetAtTime(delaySec, now, 0.04);
-      // Slight stereo ping-pong offset on right channel
       this.delayNodeR.delayTime.setTargetAtTime(Math.min(1.8, delaySec * 0.5), now, 0.04);
       this.delayFeedbackGain.gain.setTargetAtTime(
         cfg.delayEnabled ? cfg.delayFeedback : 0,
@@ -591,7 +804,7 @@ export class GuitarAmpEngine {
     const ctx = await this.ensureGraph();
     const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
     this.customIrBuffer = decoded;
-    this.lastCabPreset = null; // Force convolver refresh
+    this.lastCabPreset = null;
     this.config.cabPreset = 'custom';
     this.config.cabEnabled = true;
     this.applyParameters();
@@ -625,16 +838,11 @@ export class GuitarAmpEngine {
     }
   }
 
-  /**
-   * Feeds a realistic clean DI electric guitar riff into the front of the amp chain
-   * so users can audition all pedals, amp channels, Cab IRs, and BPM-synced Delay immediately!
-   */
   async startTestRiff(): Promise<void> {
     const ctx = await this.ensureGraph();
     this.stopTestRiff();
     this.testRiffStep = 0;
 
-    // A minor blues-rock riff (MIDI pitches)
     const riffMidis = [45, 48, 50, 52, 55, 52, 57, 55, 52, 50, 48, 45, 43, 45, 45, 52];
 
     const pluckDiNote = (midi: number) => {
@@ -642,7 +850,6 @@ export class GuitarAmpEngine {
       const now = this.ctx.currentTime;
       const freq = 440 * Math.pow(2, (midi - 69) / 12);
 
-      // Rich sawtooth + triangle DI pickup simulation
       const osc1 = this.ctx.createOscillator();
       osc1.type = 'sawtooth';
       osc1.frequency.setValueAtTime(freq, now);
@@ -711,6 +918,12 @@ export class GuitarAmpEngine {
   destroy(): void {
     this.stopTestRiff();
     this.stopLiveInput();
+    this.ampWorkletNode?.disconnect();
+    this.ampWorkletNode = null;
+    if (this.ampWorkletBlobUrl) {
+      URL.revokeObjectURL(this.ampWorkletBlobUrl);
+      this.ampWorkletBlobUrl = null;
+    }
     if (this.ctx && this.ctx.state !== 'closed') {
       void this.ctx.close();
     }
@@ -739,5 +952,7 @@ export class GuitarAmpEngine {
     this.reverbWetGain = null;
     this.meterAnalyser = null;
     this.lastCabPreset = null;
+    this.lastOdDriveKey = -1;
+    this.lastAmpCurveKey = '';
   }
 }

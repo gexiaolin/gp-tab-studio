@@ -397,7 +397,10 @@ export default function App() {
       for (const file of fileList) {
         const format = detectTabFormat(file.name);
         if (!format) {
-          showToast(`暂不支持该格式：${file.name}`);
+          const isZh = useStudioStore.getState().locale === 'zh';
+          showToast(
+            isZh ? `暂不支持该格式：${file.name}` : `Unsupported file format: ${file.name}`
+          );
           continue;
         }
 
@@ -429,10 +432,15 @@ export default function App() {
       if (importedCount > 0 && latestTab) {
         await refreshLocalTabs();
         useStudioStore.getState().setActiveTab(latestTab);
+        const isZh = useStudioStore.getState().locale === 'zh';
         showToast(
           importedCount === 1
-            ? `已导入并打开：${latestTab.title}`
-            : `已导入 ${importedCount} 份本地曲谱`
+            ? isZh
+              ? `已导入并打开：${latestTab.title}`
+              : `Imported & opened: ${latestTab.title}`
+            : isZh
+              ? `已导入 ${importedCount} 份本地曲谱`
+              : `Imported ${importedCount} local tabs`
         );
       }
     },
@@ -467,7 +475,8 @@ export default function App() {
         const remaining = useStudioStore.getState().localTabs;
         store.setActiveTab(remaining[0] ?? DEMO_SCORES[0]);
       }
-      showToast('已从本地谱夹移除');
+      const isZh = useStudioStore.getState().locale === 'zh';
+      showToast(isZh ? '已从本地谱夹移除' : 'Removed from local library');
     },
     [refreshLocalTabs, showToast]
   );
@@ -487,7 +496,8 @@ export default function App() {
         lastOpenedAt: Date.now(),
       };
       useStudioStore.getState().setActiveTab(previewTab);
-      showToast('已渲染 AlphaTex 曲谱');
+      const isZh = useStudioStore.getState().locale === 'zh';
+      showToast(isZh ? '已渲染 AlphaTex 曲谱' : 'Rendered AlphaTex score');
     },
     [showToast]
   );
@@ -509,7 +519,8 @@ export default function App() {
       await saveLocalTab(newTab);
       await refreshLocalTabs();
       useStudioStore.getState().setActiveTab(newTab);
-      showToast(`已保存到本地谱夹：${title}`);
+      const isZh = useStudioStore.getState().locale === 'zh';
+      showToast(isZh ? `已保存到本地谱夹：${title}` : `Saved to library: ${title}`);
     },
     [refreshLocalTabs, showToast]
   );

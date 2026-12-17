@@ -1,10 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_PEDALBOARD_CONFIG,
   GuitarAmpEngine,
+  TONE_PRESETS,
+  type AmpDspEngineKind,
   type PedalboardConfig,
 } from '@/audio/guitarAmpEngine';
 import { useStudioStore } from '@/store/useStudioStore';
+
+const PEDALBOARD_STORAGE_KEY = 'gp-tab-studio:pedalboard-config';
+
+function loadSavedPedalboardConfig(): PedalboardConfig {
+  if (typeof window === 'undefined') return { ...DEFAULT_PEDALBOARD_CONFIG };
+  try {
+    const raw = window.localStorage.getItem(PEDALBOARD_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PEDALBOARD_CONFIG };
+    const parsed = JSON.parse(raw) as Partial<PedalboardConfig>;
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_PEDALBOARD_CONFIG };
+    const merged: PedalboardConfig = { ...DEFAULT_PEDALBOARD_CONFIG, ...parsed };
+    // Custom WAV IR binary buffers are session-only; fall back cleanly on reload
+    if (merged.cabPreset === 'custom') {
+      merged.cabPreset = 'vintage-4x12';
+      merged.customIrName = '';
+    }
+    return merged;
+  } catch {
+    return { ...DEFAULT_PEDALBOARD_CONFIG };
+  }
+}
 
 export interface GuitarAmpController {
   config: PedalboardConfig;
@@ -12,9 +35,12 @@ export interface GuitarAmpController {
   liveInputActive: boolean;
   testRiffActive: boolean;
   outputLevel: number;
+  dspEngine: AmpDspEngineKind | null;
+  gateOpen: boolean;
+  activePresetId: string | null;
   error: string | null;
   updateConfig: (patch: Partial<PedalboardConfig>) => void;
-  applyPreset: (patch: Partial<PedalboardConfig>) => void;
+  applyPreset: (presetId: string, patch: Partial<PedalboardConfig>) => void;
   toggleLiveInput: () => Promise<void>;
   toggleTestRiff: () => Promise<void>;
   importCustomIr: (file: File) => Promise<void>;
@@ -22,10 +48,12 @@ export interface GuitarAmpController {
 
 export function useGuitarAmp(): GuitarAmpController {
   const engineRef = useRef<GuitarAmpEngine | null>(null);
-  const [config, setConfig] = useState<PedalboardConfig>({ ...DEFAULT_PEDALBOARD_CONFIG });
+  const [config, setConfig] = useState<PedalboardConfig>(loadSavedPedalboardConfig);
   const [liveInputActive, setLiveInputActive] = useState(false);
   const [testRiffActive, setTestRiffActive] = useState(false);
   const [outputLevel, setOutputLevel] = useState(0);
+  const [dspEngine, setDspEngine] = useState<AmpDspEngineKind | null>(null);
+  const [gateOpen, setGateOpen] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const scoreTempo = useStudioStore((s) => s.scoreTempo);
@@ -35,6 +63,10 @@ export function useGuitarAmp(): GuitarAmpController {
 
   useEffect(() => {
     const engine = new GuitarAmpEngine();
+    engine.setStatusListener(({ dspEngine: kind, gateOpen: isOpen }) => {
+      setDspEngine(kind);
+      setGateOpen(isOpen);
+    });
     engineRef.current = engine;
     return () => {
       engine.destroy();
@@ -46,6 +78,31 @@ export function useGuitarAmp(): GuitarAmpController {
   useEffect(() => {
     engineRef.current?.applyParameters(config, effectiveBpm);
   }, [config, effectiveBpm]);
+
+  // Persist user's pedalboard setup in localStorage (debounced)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(PEDALBOARD_STORAGE_KEY, JSON.stringify(config));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [config]);
+
+  // Detect if current config matches one of the built-in tone presets
+  const activePresetId = useMemo(() => {
+    for (const preset of TONE_PRESETS) {
+      const entries = Object.entries(preset.config) as [
+        keyof PedalboardConfig,
+        PedalboardConfig[keyof PedalboardConfig],
+      ][];
+      const matches = entries.every(([k, v]) => config[k] === v);
+      if (matches) return preset.id;
+    }
+    return null;
+  }, [config]);
 
   // Poll output level meter only while modal is open and audio is active
   useEffect(() => {
@@ -66,7 +123,7 @@ export function useGuitarAmp(): GuitarAmpController {
     setConfig((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const applyPreset = useCallback((patch: Partial<PedalboardConfig>) => {
+  const applyPreset = useCallback((_presetId: string, patch: Partial<PedalboardConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }));
   }, []);
 
@@ -74,6 +131,7 @@ export function useGuitarAmp(): GuitarAmpController {
     setError(null);
     const engine = engineRef.current;
     if (!engine) return;
+    const isZh = useStudioStore.getState().locale === 'zh';
 
     if (liveInputActive) {
       engine.stopLiveInput();
@@ -82,7 +140,11 @@ export function useGuitarAmp(): GuitarAmpController {
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError('当前环境无法访问音频输入设备，可点击「试听干声吉他 Riff」直接体验音色链。');
+      setError(
+        isZh
+          ? '当前环境无法访问音频输入设备，可点击「试听干声吉他 Riff」直接体验音色链。'
+          : 'Audio input is unavailable here. Click "Audition DI Riff" to preview the full signal chain.'
+      );
       return;
     }
 
@@ -91,9 +153,14 @@ export function useGuitarAmp(): GuitarAmpController {
       setTestRiffActive(false);
       await engine.startLiveInput();
       engine.applyParameters(config, effectiveBpm);
+      setDspEngine(engine.getDspEngine());
       setLiveInputActive(true);
     } catch {
-      setError('音频输入权限被拒绝或未找到声卡/麦克风；您仍可点击「试听干声吉他 Riff」试听全部效果器。');
+      setError(
+        isZh
+          ? '音频输入权限被拒绝或未找到声卡/麦克风；您仍可点击「试听干声吉他 Riff」试听全部效果器。'
+          : 'Audio input permission denied or no interface/mic found. You can still audition all pedals via "Audition DI Riff".'
+      );
       setLiveInputActive(false);
     }
   }, [liveInputActive, config, effectiveBpm]);
@@ -102,6 +169,7 @@ export function useGuitarAmp(): GuitarAmpController {
     setError(null);
     const engine = engineRef.current;
     if (!engine) return;
+    const isZh = useStudioStore.getState().locale === 'zh';
 
     if (testRiffActive) {
       engine.stopTestRiff();
@@ -112,9 +180,16 @@ export function useGuitarAmp(): GuitarAmpController {
     try {
       await engine.startTestRiff();
       engine.applyParameters(config, effectiveBpm);
+      setDspEngine(engine.getDspEngine());
       setTestRiffActive(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '音频引擎启动失败');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isZh
+            ? '音频引擎启动失败'
+            : 'Failed to start guitar amp audio engine'
+      );
     }
   }, [testRiffActive, config, effectiveBpm]);
 
@@ -122,9 +197,11 @@ export function useGuitarAmp(): GuitarAmpController {
     setError(null);
     const engine = engineRef.current;
     if (!engine) return;
+    const isZh = useStudioStore.getState().locale === 'zh';
     try {
       const buf = await file.arrayBuffer();
       await engine.loadCustomCabinetIr(buf);
+      setDspEngine(engine.getDspEngine());
       setConfig((prev) => ({
         ...prev,
         cabEnabled: true,
@@ -132,7 +209,11 @@ export function useGuitarAmp(): GuitarAmpController {
         customIrName: file.name,
       }));
     } catch {
-      setError('箱体 IR 解码失败，请导入标准 .wav 脉冲响应文件。');
+      setError(
+        isZh
+          ? '箱体 IR 解码失败，请导入标准 .wav 脉冲响应文件。'
+          : 'Failed to decode Cabinet IR. Please import a standard .wav impulse response file.'
+      );
     }
   }, []);
 
@@ -142,6 +223,9 @@ export function useGuitarAmp(): GuitarAmpController {
     liveInputActive,
     testRiffActive,
     outputLevel,
+    dspEngine,
+    gateOpen,
+    activePresetId,
     error,
     updateConfig,
     applyPreset,

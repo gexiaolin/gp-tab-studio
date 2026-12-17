@@ -6,6 +6,7 @@ import {
   MicOff,
   Play,
   Power,
+  Shield,
   Speaker,
   Square,
   Upload,
@@ -46,12 +47,17 @@ export function PedalboardModal({ amp }: PedalboardModalProps) {
     : config.delayManualMs;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setOpen(false);
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    >
       <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#121621] shadow-2xl">
         {/* Rack Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#0e121b] px-5 py-3.5">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Zap className="h-4 w-4 text-amber-400" />
               <h2 className="text-sm font-bold text-zinc-100">
                 {isZh
@@ -61,11 +67,19 @@ export function PedalboardModal({ amp }: PedalboardModalProps) {
               <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
                 ♩= {effectiveBpm} BPM ({Math.round(playbackSpeed * 100)}%)
               </span>
+              {amp.dspEngine === 'rust-wasm' && (
+                <span
+                  title="Rust WASM AudioWorklet: Hysteresis Noise Gate + 2x Oversampled Tube Preamp + Synthetic IRs"
+                  className="inline-flex items-center gap-1 rounded-full border border-orange-500/40 bg-orange-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-orange-300"
+                >
+                  ⚡ Rust WASM
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-[11px] text-zinc-400">
               {isZh
-                ? '关闭窗口看谱时箱头监听保持后台运行 · 改变练琴倍速时 Delay 拍速自动跟随同步'
-                : 'Keeps running while you read tabs · Delay time automatically locks to score tempo × speed'}
+                ? '关闭窗口看谱时箱头监听保持后台运行 · 音色参数自动记忆，改变倍速时 Delay 拍速自动跟随'
+                : 'Keeps running while you read tabs · Tone auto-saved; Delay locks to score tempo × speed'}
             </p>
           </div>
 
@@ -143,21 +157,77 @@ export function PedalboardModal({ amp }: PedalboardModalProps) {
           </div>
         </div>
 
-        {/* Tone Presets Bar */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#10141f] px-5 py-2">
-          <span className="mr-1 text-[11px] font-medium text-zinc-500">
-            {isZh ? '音色预设:' : 'Presets:'}
-          </span>
-          {TONE_PRESETS.map((preset) => (
+        {/* Tone Presets + Hysteresis Noise Gate Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#10141f] px-5 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-medium text-zinc-500">
+              {isZh ? '音色预设:' : 'Presets:'}
+            </span>
+            {TONE_PRESETS.map((preset) => {
+              const isSelected = amp.activePresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => amp.applyPreset(preset.id, preset.config)}
+                  className={`rounded-full border px-3 py-1 text-[11px] font-medium transition ${
+                    isSelected
+                      ? 'border-amber-400/70 bg-amber-500/20 text-amber-200 shadow-sm shadow-amber-500/15'
+                      : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:border-amber-500/50 hover:bg-amber-500/15 hover:text-amber-200'
+                  }`}
+                >
+                  {isZh ? preset.nameZh : preset.nameEn}
+                </button>
+              );
+            })}
+            {amp.activePresetId === null && (
+              <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                {isZh ? '自定义' : 'Custom'}
+              </span>
+            )}
+          </div>
+
+          {/* Input Hysteresis Noise Gate Control */}
+          <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#0b0f18] px-2.5 py-1 text-[11px]">
             <button
-              key={preset.id}
               type="button"
-              onClick={() => amp.applyPreset(preset.config)}
-              className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-amber-500/50 hover:bg-amber-500/15 hover:text-amber-200"
+              onClick={() => amp.updateConfig({ gateEnabled: !config.gateEnabled })}
+              title={
+                isZh
+                  ? '滞回降噪门：自动消除高增益通道的底噪与单线圈电流声'
+                  : 'Hysteresis Noise Gate: silences high-gain hiss & single-coil hum'
+              }
+              className={`flex items-center gap-1 font-semibold transition ${
+                config.gateEnabled ? 'text-emerald-300' : 'text-zinc-500 hover:text-zinc-300'
+              }`}
             >
-              {isZh ? preset.nameZh : preset.nameEn}
+              <Shield className="h-3.5 w-3.5" />
+              <span>{isZh ? '降噪门' : 'Gate'}</span>
+              {config.gateEnabled && (amp.liveInputActive || amp.testRiffActive) && (
+                <span
+                  className={`ml-0.5 h-1.5 w-1.5 rounded-full transition ${
+                    amp.gateOpen
+                      ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]'
+                      : 'bg-amber-500/50'
+                  }`}
+                />
+              )}
             </button>
-          ))}
+            <input
+              type="range"
+              aria-label={isZh ? '降噪门阈值 (dB)' : 'Noise gate threshold (dB)'}
+              min={-70}
+              max={-18}
+              step={1}
+              disabled={!config.gateEnabled}
+              value={config.gateThresholdDb}
+              onChange={(e) => amp.updateConfig({ gateThresholdDb: Number(e.target.value) })}
+              className="studio-slider w-20 disabled:opacity-40"
+            />
+            <span className="w-10 text-right font-mono text-[10px] text-zinc-400">
+              {config.gateThresholdDb}dB
+            </span>
+          </div>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
@@ -244,7 +314,7 @@ export function PedalboardModal({ amp }: PedalboardModalProps) {
               </div>
 
               <div className="mt-4 border-t border-white/10 pt-2 text-center font-mono text-[10px] text-zinc-500">
-                720Hz Mid-Boost Clip
+                720Hz Mid-Boost · 2x OS
               </div>
             </div>
 
@@ -306,17 +376,54 @@ export function PedalboardModal({ amp }: PedalboardModalProps) {
                 <div className="space-y-2 text-[11px]">
                   {(
                     [
-                      { key: 'ampGain', label: 'Gain', min: 0, max: 1, step: 0.02, fmt: (v: number) => `${Math.round(v * 100)}%` },
-                      { key: 'ampBass', label: 'Bass', min: -12, max: 12, step: 1, fmt: (v: number) => `${v > 0 ? '+' : ''}${v}dB` },
-                      { key: 'ampMid', label: 'Mid', min: -12, max: 12, step: 1, fmt: (v: number) => `${v > 0 ? '+' : ''}${v}dB` },
-                      { key: 'ampTreble', label: 'Treble', min: -12, max: 12, step: 1, fmt: (v: number) => `${v > 0 ? '+' : ''}${v}dB` },
-                      { key: 'ampMaster', label: 'Master', min: 0, max: 1.5, step: 0.05, fmt: (v: number) => `${Math.round(v * 100)}%` },
+                      {
+                        key: 'ampGain',
+                        label: 'Gain',
+                        min: 0,
+                        max: 1,
+                        step: 0.02,
+                        fmt: (v: number) => `${Math.round(v * 100)}%`,
+                      },
+                      {
+                        key: 'ampBass',
+                        label: 'Bass',
+                        min: -12,
+                        max: 12,
+                        step: 1,
+                        fmt: (v: number) => `${v > 0 ? '+' : ''}${v}dB`,
+                      },
+                      {
+                        key: 'ampMid',
+                        label: 'Mid',
+                        min: -12,
+                        max: 12,
+                        step: 1,
+                        fmt: (v: number) => `${v > 0 ? '+' : ''}${v}dB`,
+                      },
+                      {
+                        key: 'ampTreble',
+                        label: 'Treble',
+                        min: -12,
+                        max: 12,
+                        step: 1,
+                        fmt: (v: number) => `${v > 0 ? '+' : ''}${v}dB`,
+                      },
+                      {
+                        key: 'ampMaster',
+                        label: 'Master',
+                        min: 0,
+                        max: 1.5,
+                        step: 0.05,
+                        fmt: (v: number) => `${Math.round(v * 100)}%`,
+                      },
                     ] as const
                   ).map((ctrl) => (
                     <div key={ctrl.key}>
                       <div className="flex justify-between text-zinc-400">
                         <span>{ctrl.label}</span>
-                        <span className="font-mono text-amber-300">{ctrl.fmt(config[ctrl.key])}</span>
+                        <span className="font-mono text-amber-300">
+                          {ctrl.fmt(config[ctrl.key])}
+                        </span>
                       </div>
                       <input
                         type="range"
@@ -387,15 +494,18 @@ export function PedalboardModal({ amp }: PedalboardModalProps) {
                   ))}
 
                   {config.customIrName && (
-                    <div
-                      className={`truncate rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                    <button
+                      type="button"
+                      onClick={() => amp.updateConfig({ cabPreset: 'custom', cabEnabled: true })}
+                      title={config.customIrName}
+                      className={`w-full truncate rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
                         config.cabPreset === 'custom'
                           ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
-                          : 'border-white/10 bg-white/5 text-zinc-400'
+                          : 'border-white/10 bg-white/5 text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
                       IR: {config.customIrName}
-                    </div>
+                    </button>
                   )}
                 </div>
               </div>
@@ -601,7 +711,7 @@ export function PedalboardModal({ amp }: PedalboardModalProps) {
               </div>
 
               <div className="mt-4 border-t border-white/10 pt-2 text-center font-mono text-[10px] text-zinc-500">
-                1.9s Stereo Plate/Hall
+                1.9s Stereo Hall · Rust IR
               </div>
             </div>
           </div>

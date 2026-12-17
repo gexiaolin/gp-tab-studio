@@ -22,10 +22,16 @@ export function ShortcutsModal() {
     { key: 'B', desc: t.shortcutBacking },
     { key: 'W', desc: t.shortcutWaitMode },
     { key: 'P', desc: t.shortcutPedalboard },
+    { key: '?', desc: t.shortcutHelp },
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setOpen(false);
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+    >
       <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/15 bg-[#141925] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2">

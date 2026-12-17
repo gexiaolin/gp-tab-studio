@@ -1,11 +1,19 @@
 //! GP Tab Studio — Rust WebAssembly DSP Engine (SIMD128)
 //!
-//! Two cohesive, zero-dependency DSP engines compiled into one tiny `.wasm`:
+//! Six cohesive, zero-dependency DSP & tab modules compiled into one tiny `.wasm`:
 //! 1. Real-time Stereo WSOLA + PLL Soft-Lock Clock Sync + Click-Free Crossfade
 //!    (runs inside `AudioWorkletProcessor` with zero heap allocations in `process()`)
 //! 2. Score-Aware Physical Accompaniment Synthesizer (runs inside a background Web Worker)
+//! 3. FFT-YIN pitch detector & batch transcriber (Tuner / Wait Mode / Audio-to-Tab)
+//! 4. Tab engine: note segmentation + Viterbi DP fingering solver (see `tab_engine`)
+//! 5. Standard MIDI File (SMF Type 0/1) multi-tempo binary parser (see `midi_parser`)
+//! 6. Real-time Guitar Amp front-end (Noise Gate + 2x Oversampled Tube Preamp + IRs, see `amp_dsp`)
 
 #![allow(static_mut_refs)]
+
+pub mod amp_dsp;
+pub mod midi_parser;
+pub mod tab_engine;
 
 #[cfg(target_feature = "simd128")]
 use core::arch::wasm32::*;
@@ -2011,6 +2019,11 @@ pub extern "C" fn transcribe_batch_yin(
         }
     }
     num_frames as u32
+}
+
+/// Packed `[freq, clarity, rms]` frames from the last `transcribe_batch_yin` call.
+pub(crate) fn yin_frames() -> &'static [f32] {
+    unsafe { YIN.out_frames.as_slice() }
 }
 
 #[no_mangle]

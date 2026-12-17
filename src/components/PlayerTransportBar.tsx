@@ -32,6 +32,7 @@ export function PlayerTransportBar({
   const { t } = useI18n();
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showTrainerMenu, setShowTrainerMenu] = useState(false);
+  const [scrubTimeMs, setScrubTimeMs] = useState<number | null>(null);
 
   const playerReady = useStudioStore((s) => s.playerReady);
   const soundFontProgress = useStudioStore((s) => s.soundFontProgress);
@@ -120,15 +121,37 @@ export function PlayerTransportBar({
           ) : (
             <>
               <span className="w-11 shrink-0 text-right font-mono text-xs text-zinc-400">
-                {formatTimeMs(currentTimeMs)}
+                {formatTimeMs(scrubTimeMs ?? currentTimeMs)}
               </span>
               <input
                 type="range"
                 aria-label="Playback position"
                 min={0}
                 max={Math.max(1, endTimeMs)}
-                value={Math.min(currentTimeMs, endTimeMs)}
-                onChange={(e) => onSeekTime(Number(e.target.value))}
+                value={Math.min(scrubTimeMs ?? currentTimeMs, Math.max(1, endTimeMs))}
+                onPointerDown={() => setScrubTimeMs(currentTimeMs)}
+                onChange={(e) => {
+                  const nextMs = Number(e.target.value);
+                  setScrubTimeMs(nextMs);
+                }}
+                onPointerUp={(e) => {
+                  const targetMs = Number(e.currentTarget.value);
+                  setScrubTimeMs(null);
+                  onSeekTime(targetMs);
+                }}
+                onKeyUp={(e) => {
+                  if (scrubTimeMs !== null) {
+                    const targetMs = Number(e.currentTarget.value);
+                    setScrubTimeMs(null);
+                    onSeekTime(targetMs);
+                  }
+                }}
+                onBlur={() => {
+                  if (scrubTimeMs !== null) {
+                    onSeekTime(scrubTimeMs);
+                    setScrubTimeMs(null);
+                  }
+                }}
                 className="studio-slider min-w-0 flex-1"
               />
               <span className="w-11 shrink-0 font-mono text-xs text-zinc-500">
@@ -216,6 +239,11 @@ export function PlayerTransportBar({
             >
               <TrendingUp className="h-3.5 w-3.5" />
               <span className="hidden xl:inline">{t.speedTrainerBtn}</span>
+              {speedTrainer.enabled && (
+                <span className="rounded bg-emerald-500/25 px-1 font-mono text-[10px] font-bold text-emerald-200">
+                  {speedTrainer.completedLoopsInStep}/{speedTrainer.loopsPerStep}
+                </span>
+              )}
             </button>
 
             {showTrainerMenu && (

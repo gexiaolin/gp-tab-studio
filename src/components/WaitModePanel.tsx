@@ -12,6 +12,8 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { recordPracticeSession } from '@/db/libraryDb';
+import { toLocalDateKey } from '@/hooks/usePracticeTracker';
 import { useI18n } from '@/i18n/useI18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ActiveNote, PracticeBeatTarget, WaitModeTolerance } from '@/types/tab';
@@ -125,6 +127,26 @@ export function WaitModePanel({
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const sessionStartRef = useRef<number | null>(null);
+  const hitsInSegmentRef = useRef<number>(0);
+
+  const flushWaitPracticeSession = useCallback(() => {
+    if (sessionStartRef.current === null || hitsInSegmentRef.current === 0) return;
+    const elapsed = Math.round((Date.now() - sessionStartRef.current) / 1000);
+    sessionStartRef.current = null;
+    hitsInSegmentRef.current = 0;
+    if (elapsed < 3) return;
+    const store = useStudioStore.getState();
+    void recordPracticeSession({
+      id: `ps-wait-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      tabId: store.activeTab.id,
+      tabTitle: store.scoreTitle || store.activeTab.title,
+      dateKey: toLocalDateKey(),
+      durationSec: elapsed,
+      maxSpeedPercent: Math.round(store.playbackSpeed * 100),
+      mode: 'wait',
+      createdAt: Date.now(),
+    }).catch(() => {});
+  }, []);
 
   // Audio refs for live YIN pitch detection
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -182,6 +204,7 @@ export function WaitModePanel({
     setSessionCompleted(false);
     setElapsedSec(0);
     sessionStartRef.current = Date.now();
+    hitsInSegmentRef.current = 0;
     stableMatchFramesRef.current = 0;
     cooldownUntilRef.current = performance.now() + 250;
 
@@ -218,14 +241,16 @@ export function WaitModePanel({
   useEffect(() => {
     if (showWaitModePanel) {
       void warmupPitchWasm();
-      return;
+      return () => {
+        flushWaitPracticeSession();
+        stopMicrophone();
+      };
     }
+    flushWaitPracticeSession();
     stopMicrophone();
     setMicError(null);
-    return () => {
-      stopMicrophone();
-    };
-  }, [showWaitModePanel, stopMicrophone]);
+    return undefined;
+  }, [showWaitModePanel, stopMicrophone, flushWaitPracticeSession]);
 
   const advanceBeat = useCallback(
     (wasHit: boolean) => {
@@ -237,6 +262,7 @@ export function WaitModePanel({
       }
 
       if (wasHit) {
+        hitsInSegmentRef.current += 1;
         setHits((h) => h + 1);
         setStreak((prev) => {
           const next = prev + 1;
@@ -257,6 +283,8 @@ export function WaitModePanel({
 
       if (nextIdx >= beats.length) {
         if (isLoopingRef.current) {
+          flushWaitPracticeSession();
+          sessionStartRef.current = Date.now();
           setRoundsCompleted((r) => r + 1);
           setStepIdx(0);
           syncTargetToScoreAndFretboard(beats[0], autoPreviewSound);
@@ -264,6 +292,7 @@ export function WaitModePanel({
           const elapsed = sessionStartRef.current
             ? Math.max(1, Math.round((Date.now() - sessionStartRef.current) / 1000))
             : 1;
+          flushWaitPracticeSession();
           setElapsedSec(elapsed);
           setSessionCompleted(true);
           stopMicrophone();
@@ -273,7 +302,7 @@ export function WaitModePanel({
         syncTargetToScoreAndFretboard(beats[nextIdx], autoPreviewSound);
       }
     },
-    [autoPreviewSound, stopMicrophone, syncTargetToScoreAndFretboard]
+    [autoPreviewSound, flushWaitPracticeSession, stopMicrophone, syncTargetToScoreAndFretboard]
   );
 
   const stepBackward = useCallback(() => {

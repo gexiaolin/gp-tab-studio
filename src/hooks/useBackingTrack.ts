@@ -290,8 +290,15 @@ export function useBackingTrack(
         showToast(customToast ?? dict.toastBackingLoaded(fileName));
       } catch (err) {
         useStudioStore.getState().setBackingTrack({ isDecoding: false });
+        const isZh = useStudioStore.getState().locale === 'zh';
         showToast(
-          err instanceof Error ? `音频解码失败：${err.message}` : '音频解码失败，请尝试 MP3 / WAV 文件'
+          err instanceof Error
+            ? isZh
+              ? `音频解码失败：${err.message}`
+              : `Audio decode failed: ${err.message}`
+            : isZh
+              ? '音频解码失败，请尝试 MP3 / WAV 文件'
+              : 'Audio decode failed. Try an MP3 or WAV file.'
         );
       }
     },
@@ -390,7 +397,16 @@ export function useBackingTrack(
         );
       } catch (err) {
         useStudioStore.getState().setBackingTrack({ isDecoding: false });
-        showToast(err instanceof Error ? `智能伴奏生成失败：${err.message}` : '智能伴奏生成失败');
+        const isZh = useStudioStore.getState().locale === 'zh';
+        showToast(
+          err instanceof Error
+            ? isZh
+              ? `智能伴奏生成失败：${err.message}`
+              : `Smart backing failed: ${err.message}`
+            : isZh
+              ? '智能伴奏生成失败'
+              : 'Smart backing generation failed'
+        );
       }
     },
     [getActiveScore, loadRawBackingArrayBuffer, renderBackingOffMainThread, showToast]

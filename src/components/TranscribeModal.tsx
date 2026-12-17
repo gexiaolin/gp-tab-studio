@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AudioWaveform,
   FileAudio,
@@ -15,7 +15,6 @@ import {
 import { useI18n } from '@/i18n/useI18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import {
-  solveOptimalGuitarFingering,
   solvedEventsToAlphaTex,
   type PositionPreference,
   type RawNoteEvent,
@@ -24,7 +23,8 @@ import { STANDARD_GUITAR_TUNING, stripFileExtension } from '@/utils/music';
 import { TUNING_PRESETS } from '@/utils/pitchDetector';
 import {
   generateDemoSoloAudioWav,
-  parseStandardMidiFile,
+  parseMidiFileAsync,
+  solveOptimalGuitarFingeringAsync,
   transcribeAudioBufferToEvents,
   type ParsedMidiFile,
 } from '@/utils/tabTranscriber';
@@ -35,6 +35,16 @@ interface TranscribeModalProps {
 }
 
 type TranscribeTab = 'audio' | 'midi' | 'refinger';
+
+interface CachedSourceData {
+  mode: TranscribeTab;
+  events: RawNoteEvent[];
+  title: string;
+  subtitle: string;
+  bpm: number;
+  beatsPerBar?: number;
+  parseEngine?: 'rust-wasm' | 'js';
+}
 
 export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: TranscribeModalProps) {
   const { locale } = useI18n();
@@ -48,52 +58,90 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
 
   const audioInputRef = useRef<HTMLInputElement>(null);
   const midiInputRef = useRef<HTMLInputElement>(null);
+  const solveSeqRef = useRef(0);
 
   const [activeMode, setActiveMode] = useState<TranscribeTab>('audio');
   const [positionPref, setPositionPref] = useState<PositionPreference>('auto');
   const [tuningId, setTuningId] = useState<string>('standard-e');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Parsed MIDI state
   const [parsedMidi, setParsedMidi] = useState<ParsedMidiFile | null>(null);
   const [midiFileName, setMidiFileName] = useState('');
+  const [midiParseEngine, setMidiParseEngine] = useState<'rust-wasm' | 'js' | undefined>(undefined);
   const [selectedMidiTrack, setSelectedMidiTrack] = useState(0);
+
+  // Cached source events for instant live re-solving when Position or Tuning changes
+  const [cachedSource, setCachedSource] = useState<CachedSourceData | null>(null);
 
   // Generated AlphaTex output
   const [resultTitle, setResultTitle] = useState('');
   const [resultTex, setResultTex] = useState('');
   const [resultSummary, setResultSummary] = useState('');
-
-  if (!open) return null;
+  const [resultEngine, setResultEngine] = useState<'rust-wasm' | 'js' | null>(null);
+  const [resultSolveMs, setResultSolveMs] = useState<number | null>(null);
 
   const selectedTuning =
     TUNING_PRESETS.find((p) => p.id === tuningId)?.tuning ?? STANDARD_GUITAR_TUNING;
 
-  const runDpSolveAndFormat = (
-    events: RawNoteEvent[],
-    meta: { title: string; subtitle: string; bpm: number; beatsPerBar?: number; engineLabel?: string }
-  ) => {
-    const solved = solveOptimalGuitarFingering(events, {
-      tuning: selectedTuning,
-      preference: positionPref,
-    });
-    const tex = solvedEventsToAlphaTex(solved, {
-      title: meta.title,
-      subtitle: meta.subtitle,
-      bpm: meta.bpm,
-      beatsPerBar: meta.beatsPerBar ?? 4,
-      tuning: selectedTuning,
-    });
-    setResultTitle(meta.title);
-    setResultTex(tex);
-    const engineSuffix = meta.engineLabel ? ` · ${meta.engineLabel}` : '';
-    setResultSummary(
-      isZh
-        ? `识别并优化了 ${solved.length} 个音符事件 · ${meta.bpm} BPM · Viterbi DP 最优指法求解完成${engineSuffix}`
-        : `Transcribed & solved ${solved.length} note events · ${meta.bpm} BPM via Viterbi DP${engineSuffix}`
-    );
-  };
+  const runDpSolveAndFormat = useCallback(
+    async (
+      source: CachedSourceData,
+      tuning: number[],
+      pref: PositionPreference
+    ) => {
+      const seq = ++solveSeqRef.current;
+      const { solved, engine, elapsedMs } = await solveOptimalGuitarFingeringAsync(source.events, {
+        tuning,
+        preference: pref,
+      });
+      if (seq !== solveSeqRef.current) return;
+
+      const prefLabel =
+        pref === 'open'
+          ? 'Open 0-5'
+          : pref === 'mid'
+            ? 'Mid 5-12'
+            : pref === 'high'
+              ? 'High 10-19'
+              : 'Auto Optimal';
+
+      const finalTitle =
+        source.mode === 'refinger' ? `${source.title} (${prefLabel})` : source.title;
+      const finalSubtitle =
+        source.mode === 'refinger' ? `Re-fingered via Viterbi DP (${prefLabel})` : source.subtitle;
+
+      const tex = solvedEventsToAlphaTex(solved, {
+        title: finalTitle,
+        subtitle: finalSubtitle,
+        bpm: source.bpm,
+        beatsPerBar: source.beatsPerBar ?? 4,
+        tuning,
+      });
+
+      const usedRust = engine === 'rust-wasm' || source.parseEngine === 'rust-wasm';
+      setResultTitle(finalTitle);
+      setResultTex(tex);
+      setResultEngine(usedRust ? 'rust-wasm' : 'js');
+      setResultSolveMs(elapsedMs);
+      setResultSummary(
+        isZh
+          ? `已求解 ${solved.length} 个音符事件 · ${source.bpm} BPM · Viterbi DP 最优指法`
+          : `Solved ${solved.length} note events · ${source.bpm} BPM via Viterbi DP`
+      );
+    },
+    [isZh]
+  );
+
+  // Live re-solve whenever user changes Position Preference or Target Tuning after transcribing!
+  useEffect(() => {
+    if (!open || !cachedSource) return;
+    void runDpSolveAndFormat(cachedSource, selectedTuning, positionPref);
+  }, [open, cachedSource, selectedTuning, positionPref, runDpSolveAndFormat]);
+
+  if (!open) return null;
 
   const handleAudioBuffer = async (fileName: string, buffer: ArrayBuffer, knownBpm?: number) => {
     setErrorMsg(null);
@@ -110,14 +158,20 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
       }
       const bpm = knownBpm ?? res.estimatedBpm;
       const baseTitle = stripFileExtension(fileName);
-      runDpSolveAndFormat(res.events, {
+      const source: CachedSourceData = {
+        mode: 'audio',
+        events: res.events,
         title: `${baseTitle} (Tab)`,
-        subtitle: 'Audio-to-Tab (FFT-YIN + Viterbi DP)',
+        subtitle: 'Audio-to-Tab (Rust WASM FFT-YIN + Viterbi DP)',
         bpm,
-        engineLabel: res.engine === 'rust-wasm' ? '⚡ Rust WASM FFT-YIN' : undefined,
-      });
+        parseEngine: res.engine,
+      };
+      setCachedSource(source);
+      await runDpSolveAndFormat(source, selectedTuning, positionPref);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '音频解析失败');
+      setErrorMsg(
+        err instanceof Error ? err.message : isZh ? '音频解析失败' : 'Audio transcription failed'
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -133,28 +187,34 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
     setIsProcessing(true);
     try {
       const buf = await file.arrayBuffer();
-      const parsed = parseStandardMidiFile(buf);
+      const parsed = await parseMidiFileAsync(buf);
       if (parsed.tracks.length === 0) {
         setErrorMsg(isZh ? '该 MIDI 文件中未找到可用音高音轨。' : 'No pitched tracks found in MIDI.');
         return;
       }
       setParsedMidi(parsed);
       setMidiFileName(file.name);
-      // Auto-pick the track with the most notes
+      setMidiParseEngine(parsed.engine);
+
       let bestIdx = 0;
       for (let i = 1; i < parsed.tracks.length; i += 1) {
         if (parsed.tracks[i].noteCount > parsed.tracks[bestIdx].noteCount) bestIdx = i;
       }
       setSelectedMidiTrack(bestIdx);
       const track = parsed.tracks[bestIdx];
-      runDpSolveAndFormat(track.events, {
+      const source: CachedSourceData = {
+        mode: 'midi',
+        events: track.events,
         title: `${stripFileExtension(file.name)} - ${track.name}`,
-        subtitle: 'MIDI-to-Tab (Viterbi DP Optimal Fingering)',
+        subtitle: 'MIDI-to-Tab (Rust WASM Multi-Tempo SMF + Viterbi DP)',
         bpm: parsed.bpm,
         beatsPerBar: parsed.beatsPerBar,
-      });
+        parseEngine: parsed.engine,
+      };
+      setCachedSource(source);
+      await runDpSolveAndFormat(source, selectedTuning, positionPref);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'MIDI 解析失败');
+      setErrorMsg(err instanceof Error ? err.message : isZh ? 'MIDI 解析失败' : 'MIDI parse failed');
     } finally {
       setIsProcessing(false);
     }
@@ -165,12 +225,16 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
     setSelectedMidiTrack(trackIndex);
     const track = parsedMidi.tracks[trackIndex];
     if (!track) return;
-    runDpSolveAndFormat(track.events, {
+    const source: CachedSourceData = {
+      mode: 'midi',
+      events: track.events,
       title: `${stripFileExtension(midiFileName)} - ${track.name}`,
-      subtitle: 'MIDI-to-Tab (Viterbi DP Optimal Fingering)',
+      subtitle: 'MIDI-to-Tab (Rust WASM Multi-Tempo SMF + Viterbi DP)',
       bpm: parsedMidi.bpm,
       beatsPerBar: parsedMidi.beatsPerBar,
-    });
+      parseEngine: midiParseEngine,
+    };
+    setCachedSource(source);
   };
 
   const handleRefingerActiveScore = () => {
@@ -184,7 +248,6 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
       return;
     }
 
-    // Convert alphaTab tick timeline (960 ticks per quarter note) into seconds
     const bpm = scoreTempo || 100;
     const secPerTick = 60 / bpm / 960;
 
@@ -199,24 +262,53 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
       };
     });
 
-    const prefLabel =
-      positionPref === 'open'
-        ? 'Open 0-5'
-        : positionPref === 'mid'
-          ? 'Mid 5-12'
-          : positionPref === 'high'
-            ? 'High 10-19'
-            : 'Auto Optimal';
-
-    runDpSolveAndFormat(events, {
-      title: `${scoreTitle || 'Score'} (${prefLabel})`,
-      subtitle: `Re-fingered via Viterbi DP (${prefLabel})`,
+    const source: CachedSourceData = {
+      mode: 'refinger',
+      events,
+      title: scoreTitle || 'Score',
+      subtitle: 'Re-fingered via Viterbi DP',
       bpm,
-    });
+    };
+    setCachedSource(source);
+  };
+
+  const handleDroppedFile = (file: File) => {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.mid') || lower.endsWith('.midi')) {
+      setActiveMode('midi');
+      void handleMidiFile(file);
+      return;
+    }
+    if (/\.(mp3|wav|ogg|m4a|flac|aac|webm)$/i.test(lower) || file.type.startsWith('audio/')) {
+      setActiveMode('audio');
+      void file.arrayBuffer().then((buf) => handleAudioBuffer(file.name, buf));
+      return;
+    }
+    setErrorMsg(
+      isZh
+        ? `暂不支持该文件格式：${file.name}（请拖入 .mp3/.wav/.flac 或 .mid 文件）`
+        : `Unsupported file: ${file.name} (drop .mp3/.wav/.flac audio or .mid files)`
+    );
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setOpen(false);
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) handleDroppedFile(file);
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+    >
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#141925] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
@@ -228,11 +320,17 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
                   ? '本地扒谱 & Viterbi DP 最优吉他指法工作台'
                   : 'Local Audio / MIDI to Guitar Tab & Viterbi DP Solver'}
               </h2>
+              {resultEngine === 'rust-wasm' && (
+                <span className="hidden items-center gap-1 rounded-full border border-orange-500/40 bg-orange-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-orange-300 sm:inline-flex">
+                  ⚡ Rust WASM
+                  {resultSolveMs !== null ? ` · ${resultSolveMs}ms` : ''}
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-[11px] text-zinc-400">
               {isZh
-                ? '100% 离线本地运算 · 动态规划自动求解最小左手跨度与最顺手品位'
-                : '100% offline local DSP · Dynamic Programming solves ergonomic frets & hand positions'}
+                ? '100% 离线 Rust WASM 后台线程 · 切换把位或调弦时实时重算最优品位'
+                : '100% offline Rust WASM Worker · Changing position or tuning re-solves frets live'}
             </p>
           </div>
           <button
@@ -294,7 +392,7 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
               aria-label={isZh ? '目标把位偏好' : 'Position preference'}
               value={positionPref}
               onChange={(e) => setPositionPref(e.target.value as PositionPreference)}
-              className="h-8 rounded-lg border border-white/10 bg-[#0d1018] px-2 text-xs text-zinc-200 outline-none"
+              className="h-8 rounded-lg border border-white/10 bg-[#0d1018] px-2 text-xs text-zinc-200 outline-none focus:border-amber-500/50"
             >
               <option value="auto">{isZh ? '把位: 自动最优' : 'Pos: Auto Optimal'}</option>
               <option value="open">{isZh ? '把位: 开放低把位 (0-5品)' : 'Pos: Open (0-5)'}</option>
@@ -306,7 +404,7 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
               aria-label={isZh ? '目标调弦' : 'Target tuning'}
               value={tuningId}
               onChange={(e) => setTuningId(e.target.value)}
-              className="h-8 rounded-lg border border-white/10 bg-[#0d1018] px-2 text-xs text-zinc-200 outline-none"
+              className="h-8 rounded-lg border border-white/10 bg-[#0d1018] px-2 text-xs text-zinc-200 outline-none focus:border-amber-500/50"
             >
               {TUNING_PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -349,17 +447,36 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
 
           {/* Mode-Specific Action Area */}
           {activeMode === 'audio' && (
-            <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-5 text-center">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!isDragOver) setIsDragOver(true);
+              }}
+              onDragLeave={() => setIsDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragOver(false);
+                const f = e.dataTransfer.files?.[0];
+                if (f) handleDroppedFile(f);
+              }}
+              className={`rounded-xl border border-dashed p-5 text-center transition ${
+                isDragOver
+                  ? 'border-sky-400 bg-sky-500/15'
+                  : 'border-white/15 bg-white/[0.02]'
+              }`}
+            >
               <AudioWaveform className="mx-auto mb-2 h-8 w-8 text-sky-400" />
               <div className="text-sm font-semibold text-zinc-100">
                 {isZh
-                  ? '导入本地吉他 Solo / 单音旋律音频（MP3 / WAV / OGG / FLAC）'
-                  : 'Import a local guitar solo or melody audio file (MP3 / WAV / OGG / FLAC)'}
+                  ? '拖入或选择本地吉他 Solo / 单音旋律音频（MP3 / WAV / OGG / FLAC）'
+                  : 'Drop or choose a local guitar solo or melody audio file (MP3 / WAV / OGG / FLAC)'}
               </div>
               <p className="mt-1 text-xs text-zinc-400">
                 {isZh
-                  ? '离线运行 YIN 基频追踪 + 拨弦起音切分，并自动估算 BPM 与最优把位（截取前 45 秒以保证秒出结果）'
-                  : 'Runs offline YIN pitch tracking + onset segmentation + BPM estimation (up to 45s)'}
+                  ? '后台 Rust WASM FFT-YIN 基频追踪 + 拨弦起音切分 + 自动估算 BPM（支持最长 4 分钟整曲，零卡顿）'
+                  : 'Runs Rust WASM FFT-YIN pitch tracking + note segmentation + BPM estimation in a Worker (up to 4 min songs)'}
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                 <button
@@ -385,17 +502,36 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
           )}
 
           {activeMode === 'midi' && (
-            <div className="space-y-3 rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-5 text-center">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!isDragOver) setIsDragOver(true);
+              }}
+              onDragLeave={() => setIsDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragOver(false);
+                const f = e.dataTransfer.files?.[0];
+                if (f) handleDroppedFile(f);
+              }}
+              className={`space-y-3 rounded-xl border border-dashed p-5 text-center transition ${
+                isDragOver
+                  ? 'border-amber-400 bg-amber-500/15'
+                  : 'border-white/15 bg-white/[0.02]'
+              }`}
+            >
               <Music className="mx-auto h-8 w-8 text-amber-400" />
               <div className="text-sm font-semibold text-zinc-100">
                 {isZh
-                  ? '导入标准 MIDI (.mid) 文件 → 智能转为最顺手吉他六线谱'
-                  : 'Import Standard MIDI (.mid) → Convert to Ergonomic Guitar Tab'}
+                  ? '拖入或选择标准 MIDI (.mid) 文件 → 智能转为最顺手吉他六线谱'
+                  : 'Drop or choose a Standard MIDI (.mid) file → Ergonomic Guitar Tab'}
               </div>
               <p className="text-xs text-zinc-400">
                 {isZh
-                  ? '自动过滤鼓轨、合并同时发声和弦，并通过 Viterbi 动态规划消除品位乱跳问题'
-                  : 'Filters drums, groups chords, and runs Viterbi DP to eliminate impossible fret jumps'}
+                  ? 'Rust WASM 多变速 SMF 解析器自动过滤鼓轨、合并和弦，并通过 Viterbi DP 消除品位乱跳'
+                  : 'Rust WASM multi-tempo SMF parser filters drums, groups chords, and runs Viterbi DP fingering'}
               </p>
               <div>
                 <button
@@ -445,8 +581,8 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
               </div>
               <p className="mt-1 text-xs text-zinc-400">
                 {isZh
-                  ? '保留原曲所有音高不变，使用上方选择的「把位偏好」与「目标调弦」重新求解最舒适的吉他品位'
-                  : 'Keeps exact original pitches while re-solving optimal frets for your chosen position & tuning above'}
+                  ? '保留原曲所有音高不变，使用上方选择的「把位偏好」与「目标调弦」通过 Rust WASM Viterbi DP 实时求解'
+                  : 'Keeps exact original pitches while re-solving optimal frets via Rust WASM Viterbi DP'}
               </p>
               <button
                 type="button"
@@ -462,7 +598,11 @@ export function TranscribeModal({ onPreviewTex, onSaveTexToLibrary }: Transcribe
           {isProcessing && (
             <div className="flex items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 py-3 text-xs text-sky-200">
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{isZh ? '正在分析音高并求解最优吉他把位...' : 'Analyzing pitch & solving optimal guitar fingering...'}</span>
+              <span>
+                {isZh
+                  ? '正在 Rust WASM 后台线程分析音高并求解最优吉他把位...'
+                  : 'Analyzing pitch & solving optimal guitar fingering in Rust WASM Worker...'}
+              </span>
             </div>
           )}
 

@@ -16,11 +16,13 @@
 
 ## ✨ Highlights
 
-### ⚡ Rust WASM (SIMD128 + FFT) Full Audio DSP Engine (`v1.0.1 – v1.0.2`)
-- **Zero-GC Rust WASM SIMD128 WSOLA + PLL Soft-Lock Sync**: Moves real-time WSOLA cross-correlation, Hann overlap-add, and waveform peak extraction inside `AudioWorklet` into a zero-dependency Rust WebAssembly crate (`crates/dsp-wasm` with `simd128` vectorization, ~`0.01 ms` avg per 128-sample quantum), replacing hard buffer resets with **imperceptible PLL rate-nudging + click-free crossfade jumps** for stutter-free backing playback;
-- **Rust WASM FFT $O(N \log N)$ YIN Pitch Engine + Full-Song Transcribe Worker (`v1.0.2`)**: Upgrades live Tuner and Wait Mode pitch detection to Hermitian-packed radix-2 FFT YIN (**16.3× faster** on 4096-sample frames, `< 0.01 Hz` error across bass/guitar range, zero GC), and offloads batch audio-to-tab transcription to a dedicated Web Worker supporting up to **4-minute full songs** with zero UI freeze;
-- **Off-Main-Thread Score-Aware Smart Accompaniment**: Expands repeats/endings via `alphaTab`'s timeline, detects pickup rests and Capo-adjusted harmonies, and synthesizes **Ballad Cajon / Folk Rimshot / Pop Rock / Strings & Bass** inside a background Web Worker running Rust WASM with zero UI blocking;
-- **GPU Playhead Overlay & One-Click Backing Toggle**: Static cached waveform canvas with GPU-composited playhead line, plus clicking the header Backing button while open immediately turns off backing audio and closes the panel.
+### ⚡ Rust WASM (SIMD128 + FFT) Full-Stack Audio DSP & Tab Engine (`v1.0.1 – v1.1.0`)
+- **Rust WASM End-to-End Tab & Multi-Tempo MIDI Pipeline (`v1.1.0`)**: Moves YIN frame-to-note segmentation, IOI tempo estimation, a **multi-tempo Standard MIDI File (SMF Type 0/1) binary parser**, and the **Viterbi DP ergonomic fingering solver** into Rust WASM inside the background Web Worker; Transcribe Studio now supports drag-and-drop audio/MIDI files and **sub-millisecond live re-solving** when switching position preference or target tuning;
+- **Rust WASM Real-Time Guitar Amp Front-End & Hysteresis Noise Gate (`v1.1.0`)**: Runs a zero-allocation **Hysteresis Noise Gate + 2x oversampled asymmetric Tube Overdrive & dual-stage Tube Preamp** inside a dedicated `AudioWorklet` alongside Rust-generated Cabinet & Studio Hall Reverb IRs, with persistent tone storage, active preset indicators, and seamless custom `.wav` IR switching;
+- **Zero-GC Rust WASM SIMD128 WSOLA + PLL Soft-Lock Sync**: Moves real-time WSOLA cross-correlation, Hann overlap-add, and waveform peak extraction inside `AudioWorklet` into a zero-dependency Rust WebAssembly crate (`crates/dsp-wasm` with `simd128` vectorization, ~`0.01 ms` avg per 128-sample quantum), replacing hard buffer resets with **imperceptible PLL rate-nudging + click-free crossfade jumps**;
+- **Rust WASM FFT $O(N \log N)$ YIN Pitch Engine + Full-Song Transcribe Worker (`v1.0.2`)**: Upgrades live Tuner and Wait Mode pitch detection to Hermitian-packed radix-2 FFT YIN (**16.3× faster** on 4096-sample frames, `< 0.01 Hz` error across bass/guitar range, zero GC), supporting up to **4-minute full songs** in a background Worker with zero UI freeze;
+- **Off-Main-Thread Smart Accompaniment & Async Tauri I/O**: Expands repeats/endings via `alphaTab`'s timeline, detects pickup rests and Capo-adjusted harmonies, and synthesizes 4 accompaniment styles inside a background Rust WASM Worker; desktop Tauri file reads and recursive folder scans run asynchronously on `spawn_blocking`;
+- **Studio UX Polish (`v1.1.0`)**: Pointer drag-scrubbing and hover timestamps on the backing waveform, **click-to-pluck live 22-fret fretboard**, jitter-free timeline scrubbing, Speed Trainer loop counter, search clear & 2-click delete safety in the library, backdrop click + fixed `Esc` / `?` modal shortcuts, and Wait Mode session logging in the 16-week Practice Heatmap.
 
 ### ⚡ Built-in Guitar Amp & BPM-Synced Pedalboard + Web MIDI Footswitch (`v1.0.0`)
 - **Zero-Latency Web Audio Guitar Amp & Stompbox Chain (Shortcut `P`)**:
@@ -128,6 +130,7 @@ Cross-platform CI releases: pushing a `v*` tag triggers [`.github/workflows/rele
 | `B` | Toggle backing track sync panel |
 | `W` | Toggle interactive Wait Mode |
 | `P` | Toggle Guitar Amp & BPM-Synced Pedalboard |
+| `?` | Toggle keyboard shortcuts help |
 
 ---
 

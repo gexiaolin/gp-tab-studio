@@ -68,6 +68,8 @@ export const translations = {
     favoriteAdd: '收藏',
     favoriteRemove: '取消收藏',
     removeFromLibrary: '从本地谱夹移除',
+    confirmRemoveTab: '再次点击确认彻底移除（含书签与伴奏）',
+    confirmDeleteShort: '确认?',
     privacyDesktopTitle: '原生离线桌面版',
     privacyDesktopDesc: '支持直接双击关联 .gp/.gp5/.gpx 文件并离线本地管理曲谱目录。',
     privacyWebTitle: '纯本地解析',
@@ -184,6 +186,7 @@ export const translations = {
     shortcutBacking: '显示 / 隐藏伴奏同步面板',
     shortcutWaitMode: '显示 / 隐藏互动等待模式',
     shortcutPedalboard: '打开 / 关闭电吉他箱头效果器',
+    shortcutHelp: '打开 / 关闭快捷键说明',
 
     // Backing Track Sync Panel
     backingPanelTitle: '本地伴奏 & 读谱智能伴奏 (WSOLA)',
@@ -292,6 +295,8 @@ export const translations = {
     favoriteAdd: 'Favorite',
     favoriteRemove: 'Remove favorite',
     removeFromLibrary: 'Remove from library',
+    confirmRemoveTab: 'Click again to confirm deletion (including bookmarks & backing)',
+    confirmDeleteShort: 'Del?',
     privacyDesktopTitle: 'Native Offline Desktop',
     privacyDesktopDesc: 'Double-click .gp/.gp5/.gpx files directly and browse local tab folders offline.',
     privacyWebTitle: '100% Local Processing',
@@ -408,6 +413,7 @@ export const translations = {
     shortcutBacking: 'Toggle backing track sync panel',
     shortcutWaitMode: 'Toggle interactive Wait Mode',
     shortcutPedalboard: 'Toggle guitar amp & pedalboard',
+    shortcutHelp: 'Toggle keyboard shortcuts help',
 
     // Backing Track Sync Panel
     backingPanelTitle: 'Backing Sync & Smart Accompaniment (WSOLA)',

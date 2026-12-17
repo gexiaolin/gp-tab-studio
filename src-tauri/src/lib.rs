@@ -106,44 +106,52 @@ fn scan_directory_recursive(
 }
 
 #[tauri::command]
-fn read_tab_file(path: String) -> Result<NativeTabFilePayload, String> {
-    let file_path = PathBuf::from(&path);
-    if !file_path.is_file() {
-        return Err(format!("文件不存在或不可访问: {path}"));
-    }
-    if !is_supported_tab_path(&file_path) {
-        return Err(format!("不支持的曲谱文件格式: {path}"));
-    }
+async fn read_tab_file(path: String) -> Result<NativeTabFilePayload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file_path = PathBuf::from(&path);
+        if !file_path.is_file() {
+            return Err(format!("文件不存在或不可访问: {path}"));
+        }
+        if !is_supported_tab_path(&file_path) {
+            return Err(format!("不支持的曲谱文件格式: {path}"));
+        }
 
-    let metadata = fs::metadata(&file_path).map_err(|e| format!("无法读取文件信息: {e}"))?;
-    if metadata.len() > MAX_TAB_FILE_BYTES {
-        return Err("文件体积超过 50 MB 限制".to_string());
-    }
+        let metadata = fs::metadata(&file_path).map_err(|e| format!("无法读取文件信息: {e}"))?;
+        if metadata.len() > MAX_TAB_FILE_BYTES {
+            return Err("文件体积超过 50 MB 限制".to_string());
+        }
 
-    let bytes = fs::read(&file_path).map_err(|e| format!("读取文件失败: {e}"))?;
-    let file_name = file_path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "untitled.gp".to_string());
+        let bytes = fs::read(&file_path).map_err(|e| format!("读取文件失败: {e}"))?;
+        let file_name = file_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "untitled.gp".to_string());
 
-    Ok(NativeTabFilePayload {
-        path,
-        file_name,
-        bytes,
+        Ok(NativeTabFilePayload {
+            path,
+            file_name,
+            bytes,
+        })
     })
+    .await
+    .map_err(|e| format!("后台读取任务失败: {e}"))?
 }
 
 #[tauri::command]
-fn scan_tab_folder(dir_path: String) -> Result<Vec<ScannedTabEntry>, String> {
-    let root = PathBuf::from(&dir_path);
-    if !root.is_dir() {
-        return Err(format!("文件夹不存在或不可访问: {dir_path}"));
-    }
+async fn scan_tab_folder(dir_path: String) -> Result<Vec<ScannedTabEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = PathBuf::from(&dir_path);
+        if !root.is_dir() {
+            return Err(format!("文件夹不存在或不可访问: {dir_path}"));
+        }
 
-    let mut results = Vec::new();
-    scan_directory_recursive(&root, &root, 0, &mut results);
-    results.sort_by(|a, b| a.relative_path.to_lowercase().cmp(&b.relative_path.to_lowercase()));
-    Ok(results)
+        let mut results = Vec::new();
+        scan_directory_recursive(&root, &root, 0, &mut results);
+        results.sort_by(|a, b| a.relative_path.to_lowercase().cmp(&b.relative_path.to_lowercase()));
+        Ok(results)
+    })
+    .await
+    .map_err(|e| format!("后台目录扫描失败: {e}"))?
 }
 
 #[tauri::command]

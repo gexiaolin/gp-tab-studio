@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useStudioStore } from '@/store/useStudioStore';
 
 export type MidiActionId =
   | 'playPause'
@@ -202,8 +203,13 @@ export function useMidiFootswitch(
 
   const connectMidi = useCallback(async () => {
     setError(null);
+    const isZh = useStudioStore.getState().locale === 'zh';
     if (!supported) {
-      setError('当前浏览器暂不支持 Web MIDI API（推荐使用 Chrome / Edge 或桌面版）。');
+      setError(
+        isZh
+          ? '当前浏览器暂不支持 Web MIDI API（推荐使用 Chrome / Edge 或桌面版）。'
+          : 'Web MIDI API is not supported in this browser (use Chrome / Edge or the Desktop app).'
+      );
       return;
     }
 
@@ -214,7 +220,11 @@ export function useMidiFootswitch(
       syncInputs(access);
       access.onstatechange = () => syncInputs(access);
     } catch {
-      setError('无法连接 MIDI 设备，请检查浏览器或系统 MIDI 权限。');
+      setError(
+        isZh
+          ? '无法连接 MIDI 设备，请检查浏览器或系统 MIDI 权限。'
+          : 'Could not connect to MIDI devices. Check browser or OS MIDI permissions.'
+      );
     }
   }, [supported, syncInputs]);
 

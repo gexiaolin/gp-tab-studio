@@ -18,11 +18,13 @@
 
 ## ✨ 核心亮点 / Highlights
 
-### ⚡ Rust WASM (SIMD128 + FFT) 全栈音频 DSP 加速引擎（v1.0.1 – v1.0.2）
+### ⚡ Rust WASM (SIMD128 + FFT) 全栈音频 DSP 与制谱引擎（v1.0.1 – v1.1.0）
+- **Rust WASM 全流程制谱与多变速 MIDI 引擎（v1.1.0）**：将音符切分、IOI 节拍估算、**多变速标准 MIDI（SMF Type 0/1）二进制解析器**与 **Viterbi 动态规划最优吉他指法求解器**全部迁移至后台 Web Worker 的 Rust WASM；扒谱面板支持拖放音频/MIDI 文件，并在切换目标把位或调弦时 **< 1ms 实时重算指法**；
+- **Rust WASM 实时电吉他箱头前级 + 滞回降噪门（v1.1.0）**：在独立 `AudioWorklet` 中以零 GC Rust WASM 实现**滞回降噪门（Hysteresis Noise Gate）+ 2x 过采样非对称电子管过载/双级失真前级**，箱体 IR 与立体声大厅混响 IR 同步由 Rust 生成；箱头旋钮参数自动持久化、支持预设高亮与自定义 `.wav` IR 自由切换；
 - **Rust WASM SIMD128 实时 WSOLA + PLL 软锁相**：将 `AudioWorklet` 内的 WSOLA 互相关搜索、Hann 窗叠加、波形峰值提取与时钟同步迁移至零依赖 Rust WebAssembly（`crates/dsp-wasm`，`simd128` 向量化，单块 128 采样均值耗时仅 **`~0.01 ms`**、零 GC 停顿），并以 **PLL 平滑软锁相 + 交叉淡变跳转** 替代硬切缓冲，彻底消除开伴奏时的卡顿与咔哒声；
 - **Rust WASM FFT $O(N \log N)$ YIN 音高内核 + 后台整曲扒谱 Worker（v1.0.2）**：将调音器与互动等待模式的 YIN 拾音算法升级为共轭打包复数 FFT 互相关（4096 采样单帧提速 **16.3 倍**、吉他/贝斯全音域误差 `< 0.01 Hz`、零 GC）；离线音频转六线谱迁移至独立 Web Worker 批量执行，主线程 0 阻塞且时长上限放宽至 **4 分钟整曲**；
-- **后台 Web Worker 读谱智能伴奏**：直接展开曲谱反复记号、识别 `Capo` 真实音高与弱起休止符、提取逐小节/半小节真实和声与低音，在独立 Worker 的 Rust WASM 中合成 **抒情箱鼓 / 民谣轻鼓 / 流行摇滚 / 纯贝斯弦乐** 四种物理伴奏，主线程 0 阻塞；
-- **零重绘波形层 & 一键开关伴奏**：波形图静态绘制 + GPU 播放头叠加层，消除播放期每帧重绘；伴奏打开时再次点击顶栏「伴奏」图标即一键关闭伴奏并收起面板。
+- **后台 Web Worker 读谱智能伴奏 & Tauri 异步文件后端**：直接展开曲谱反复记号、识别 `Capo` 真实音高与弱起休止符、提取逐小节/半小节真实和声与低音，在独立 Worker 的 Rust WASM 中合成四种物理伴奏；桌面端 Tauri 目录扫描与文件读取采用 `spawn_blocking` 异步卸载；
+- **零重绘交互波形层 & 全面交互打磨（v1.1.0）**：伴奏波形支持指针拖拽定位与悬停时间预览；实时指板支持**点击任意品位发声试听**；进度条拖拽防抖、渐进提速循环计数显示、曲谱库搜索清空与防误删二次确认、全弹窗背景点击与 `Esc`/`?` 快捷键修复，以及互动等待模式自动计入练琴热力图。
 
 ### ⚡ 内置电吉他箱头 & BPM 联动单块效果器链 + Web MIDI 脚踏控制器（v1.0.0 里程碑）
 - **零延迟 Web Audio 电吉他箱头 & 效果器踏板链（快捷键 `P`）**：
@@ -130,6 +132,7 @@ CI=true npm run tauri:build
 | `B` | 显示 / 隐藏伴奏同步面板 (Toggle Backing Track Panel) |
 | `W` | 显示 / 隐藏互动等待模式 (Toggle Wait Mode) |
 | `P` | 打开 / 关闭电吉他箱头与效果器链 (Toggle Guitar Amp & Pedalboard) |
+| `?` | 打开 / 关闭快捷键说明 (Toggle Keyboard Shortcuts Help) |
 
 ---
 

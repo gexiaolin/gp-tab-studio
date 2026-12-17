@@ -55,6 +55,8 @@ export function BackingTrackPanel({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState<BackingStyleId>('auto');
+  const [hoverInfo, setHoverInfo] = useState<{ ratio: number; audioMs: number } | null>(null);
+  const isScrubbingWaveRef = useRef(false);
 
   const showBackingPanel = useStudioStore((s) => s.showBackingPanel);
   const toggleBackingPanel = useStudioStore((s) => s.toggleBackingPanel);
@@ -151,6 +153,18 @@ export function BackingTrackPanel({
 
   const isBackingOnly = masterVolume <= 0.02;
 
+  const seekFromClientX = (clientX: number, rect: DOMRect) => {
+    if (backing.durationMs <= 0 || rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const clickedAudioMs = ratio * backing.durationMs;
+    setHoverInfo({ ratio, audioMs: clickedAudioMs });
+    const targetScoreMs = Math.max(
+      0,
+      (clickedAudioMs - backing.offsetMs) / Math.max(0.1, backing.syncRatio)
+    );
+    onSeekScoreTime(targetScoreMs);
+  };
+
   return (
     <section
       onDragOver={(e) => {
@@ -223,7 +237,7 @@ export function BackingTrackPanel({
           {backing.loaded && (
             <>
               {/* Quick Style Re-generation Pills for Smart Accompaniment */}
-              <div className="hidden items-center gap-1 rounded-md border border-white/10 bg-[#0b0f18] p-0.5 lg:flex">
+              <div className="hidden items-center gap-1 rounded-md border border-white/10 bg-[#0b0f18] p-0.5 md:flex">
                 {SMART_STYLES.filter((s) => s.id !== 'auto').map((style) => {
                   const active = backing.generatedStyle === style.id;
                   return (
@@ -342,29 +356,64 @@ export function BackingTrackPanel({
         </div>
       ) : (
         <div className="space-y-2">
-          {/* Interactive Waveform Canvas (Static Bars + GPU Playhead Overlay) */}
+          {/* Interactive Waveform Canvas (Static Bars + Pointer Drag Scrub + Hover Time + GPU Playhead) */}
           <div className="relative overflow-hidden rounded-lg border border-white/10 bg-[#0b0f18] px-2 py-1">
             <div className="relative h-11 w-full">
               <canvas
                 ref={canvasRef}
-                onClick={(e) => {
+                onPointerDown={(e) => {
+                  if (backing.durationMs <= 0) return;
+                  isScrubbingWaveRef.current = true;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  seekFromClientX(e.clientX, e.currentTarget.getBoundingClientRect());
+                }}
+                onPointerMove={(e) => {
                   if (backing.durationMs <= 0) return;
                   const rect = e.currentTarget.getBoundingClientRect();
                   const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  const clickedAudioMs = ratio * backing.durationMs;
-                  const targetScoreMs = Math.max(
-                    0,
-                    (clickedAudioMs - backing.offsetMs) / Math.max(0.1, backing.syncRatio)
-                  );
-                  onSeekScoreTime(targetScoreMs);
+                  setHoverInfo({ ratio, audioMs: ratio * backing.durationMs });
+                  if (isScrubbingWaveRef.current) {
+                    seekFromClientX(e.clientX, rect);
+                  }
                 }}
-                className="h-11 w-full cursor-pointer"
+                onPointerUp={(e) => {
+                  if (isScrubbingWaveRef.current) {
+                    isScrubbingWaveRef.current = false;
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    }
+                  }
+                }}
+                onPointerCancel={() => {
+                  isScrubbingWaveRef.current = false;
+                }}
+                onPointerLeave={() => {
+                  if (!isScrubbingWaveRef.current) setHoverInfo(null);
+                }}
+                className="h-11 w-full cursor-pointer touch-none"
               />
               {/* Subtle played-region tint */}
               <div
                 className="pointer-events-none absolute inset-y-0 left-0 bg-sky-400/10"
                 style={{ width: `${playheadProgress * 100}%` }}
               />
+              {/* Hover guide line & timestamp badge */}
+              {hoverInfo && (
+                <>
+                  <div
+                    className="pointer-events-none absolute inset-y-0 w-px bg-white/35"
+                    style={{ left: `${hoverInfo.ratio * 100}%` }}
+                  />
+                  <span
+                    className="pointer-events-none absolute top-0.5 -translate-x-1/2 rounded bg-[#0d1018]/90 px-1 py-0.5 font-mono text-[9px] text-zinc-200 ring-1 ring-white/15"
+                    style={{
+                      left: `${Math.max(6, Math.min(94, hoverInfo.ratio * 100))}%`,
+                    }}
+                  >
+                    {formatTimeMs(hoverInfo.audioMs)}
+                  </span>
+                </>
+              )}
               {/* Crisp GPU Playhead Needle */}
               <div
                 className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-400 shadow-[0_0_6px_#fbbf24]"
@@ -421,15 +470,20 @@ export function BackingTrackPanel({
               >
                 -
               </button>
-              <span
-                className={`w-10 text-center font-mono text-[11px] font-semibold ${
-                  backing.pitchSemitones !== 0 ? 'text-sky-300' : 'text-zinc-300'
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ pitchSemitones: 0 })}
+                title={backing.pitchSemitones !== 0 ? t.backingReset : undefined}
+                className={`w-10 rounded py-0.5 text-center font-mono text-[11px] font-semibold transition ${
+                  backing.pitchSemitones !== 0
+                    ? 'cursor-pointer text-sky-300 hover:bg-sky-500/15'
+                    : 'text-zinc-300'
                 }`}
               >
                 {backing.pitchSemitones > 0
                   ? `+${backing.pitchSemitones}st`
                   : `${backing.pitchSemitones}st`}
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={() =>
@@ -487,7 +541,7 @@ export function BackingTrackPanel({
             </div>
 
             {/* Fine Tempo Sync Ratio */}
-            <div className="hidden items-center gap-1 xl:flex">
+            <div className="hidden items-center gap-1 lg:flex">
               <span className="text-[11px] text-zinc-400">{t.backingRatio}</span>
               <button
                 type="button"
@@ -496,9 +550,18 @@ export function BackingTrackPanel({
               >
                 -
               </button>
-              <span className="w-12 text-center font-mono text-[11px] text-zinc-300">
+              <button
+                type="button"
+                onClick={() => onUpdateBackingParams({ syncRatio: 1.0 })}
+                title={Math.abs(backing.syncRatio - 1.0) > 0.0005 ? t.backingReset : undefined}
+                className={`w-12 rounded py-0.5 text-center font-mono text-[11px] transition ${
+                  Math.abs(backing.syncRatio - 1.0) > 0.0005
+                    ? 'cursor-pointer font-semibold text-amber-300 hover:bg-amber-500/15'
+                    : 'text-zinc-300'
+                }`}
+              >
                 {backing.syncRatio.toFixed(3)}x
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={() => onUpdateBackingParams({ syncRatio: backing.syncRatio + 0.005 })}

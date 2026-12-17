@@ -1,5 +1,10 @@
 import { fetchDspWasmBytes } from '@/audio/dspWasmLoader';
-import type { RawNoteEvent } from '@/utils/guitarFingeringSolver';
+import {
+  solveOptimalGuitarFingering,
+  type PositionPreference,
+  type RawNoteEvent,
+  type SolvedEvent,
+} from '@/utils/guitarFingeringSolver';
 import { detectPitchYin, frequencyToPitchInfo } from '@/utils/pitchDetector';
 
 export interface ParsedMidiTrack {
@@ -192,65 +197,201 @@ export interface AudioTranscriptionResult {
   engine?: 'rust-wasm' | 'js';
 }
 
+export interface MidiParseAsyncResult extends ParsedMidiFile {
+  engine: 'rust-wasm' | 'js';
+}
+
+export interface FingeringSolveAsyncResult {
+  solved: SolvedEvent[];
+  engine: 'rust-wasm' | 'js';
+  elapsedMs: number;
+}
+
 let sharedTranscribeWorker: Worker | null = null;
+let workerWasmTransferred = false;
 let transcribeReqSeq = 0;
+
+function getTranscribeWorker(): Worker | null {
+  if (typeof Worker === 'undefined') return null;
+  if (!sharedTranscribeWorker) {
+    sharedTranscribeWorker = new Worker(
+      new URL('../audio/transcribeWorker.ts', import.meta.url),
+      { type: 'module' }
+    );
+    workerWasmTransferred = false;
+  }
+  return sharedTranscribeWorker;
+}
+
+async function getWorkerWasmPayload(): Promise<ArrayBuffer | null> {
+  if (workerWasmTransferred) return null;
+  const bytes = await fetchDspWasmBytes();
+  if (bytes) workerWasmTransferred = true;
+  return bytes;
+}
+
+function postWorkerRequest<TResp extends { id: number; error?: string }>(
+  worker: Worker,
+  payload: Record<string, unknown>,
+  transfers: Transferable[]
+): Promise<TResp> {
+  const reqId = payload.id as number;
+  return new Promise<TResp>((resolve, reject) => {
+    const onMsg = (evt: MessageEvent<TResp>) => {
+      if (evt.data?.id !== reqId) return;
+      worker.removeEventListener('message', onMsg);
+      worker.removeEventListener('error', onErr);
+      if (evt.data.error) {
+        reject(new Error(evt.data.error));
+      } else {
+        resolve(evt.data);
+      }
+    };
+    const onErr = (err: ErrorEvent) => {
+      worker.removeEventListener('message', onMsg);
+      worker.removeEventListener('error', onErr);
+      reject(new Error(err.message || 'Transcribe worker error'));
+    };
+    worker.addEventListener('message', onMsg);
+    worker.addEventListener('error', onErr);
+    worker.postMessage(payload, transfers);
+  });
+}
 
 async function runTranscribeInWorker(
   mono: Float32Array,
   sampleRate: number
 ): Promise<AudioTranscriptionResult | null> {
-  if (typeof Worker === 'undefined') return null;
+  const worker = getTranscribeWorker();
+  if (!worker) return null;
   try {
-    if (!sharedTranscribeWorker) {
-      sharedTranscribeWorker = new Worker(
-        new URL('../audio/transcribeWorker.ts', import.meta.url),
-        { type: 'module' }
-      );
-    }
-    const worker = sharedTranscribeWorker;
     const reqId = ++transcribeReqSeq;
-    const wasmBytes = await fetchDspWasmBytes();
+    const wasmBytes = await getWorkerWasmPayload();
+    const transfers: Transferable[] = [mono.buffer];
+    if (wasmBytes) transfers.push(wasmBytes);
 
-    return await new Promise<AudioTranscriptionResult>((resolve, reject) => {
-      const onMsg = (
-        evt: MessageEvent<{
-          id: number;
-          events?: RawNoteEvent[];
-          estimatedBpm?: number;
-          durationSec?: number;
-          engine?: 'rust-wasm' | 'js';
-          error?: string;
-        }>
-      ) => {
-        if (evt.data?.id !== reqId) return;
-        worker.removeEventListener('message', onMsg);
-        worker.removeEventListener('error', onErr);
-        if (evt.data.events) {
-          resolve({
-            events: evt.data.events,
-            estimatedBpm: evt.data.estimatedBpm ?? 100,
-            durationSec: evt.data.durationSec ?? mono.length / sampleRate,
-            engine: evt.data.engine,
-          });
-        } else {
-          reject(new Error(evt.data.error || 'Transcribe worker failed'));
-        }
-      };
-      const onErr = (err: ErrorEvent) => {
-        worker.removeEventListener('message', onMsg);
-        worker.removeEventListener('error', onErr);
-        reject(new Error(err.message || 'Transcribe worker error'));
-      };
-      worker.addEventListener('message', onMsg);
-      worker.addEventListener('error', onErr);
+    const data = await postWorkerRequest<{
+      id: number;
+      events?: RawNoteEvent[];
+      estimatedBpm?: number;
+      durationSec?: number;
+      engine?: 'rust-wasm' | 'js';
+      error?: string;
+    }>(worker, { type: 'audio', id: reqId, mono, sampleRate, wasmBytes }, transfers);
 
-      const transfers: Transferable[] = [mono.buffer];
-      if (wasmBytes) transfers.push(wasmBytes);
-      worker.postMessage({ id: reqId, mono, sampleRate, wasmBytes }, transfers);
-    });
+    if (!data.events) return null;
+    return {
+      events: data.events,
+      estimatedBpm: data.estimatedBpm ?? 100,
+      durationSec: data.durationSec ?? mono.length / sampleRate,
+      engine: data.engine,
+    };
   } catch {
     return null;
   }
+}
+
+/**
+ * Off-main-thread Standard MIDI File (SMF Type 0/1) parser powered by Rust WASM
+ * with accurate multi-tempo map integration and automatic JS fallback.
+ */
+export async function parseMidiFileAsync(buffer: ArrayBuffer): Promise<MidiParseAsyncResult> {
+  const worker = getTranscribeWorker();
+  if (worker) {
+    try {
+      const reqId = ++transcribeReqSeq;
+      const wasmBytes = await getWorkerWasmPayload();
+      const copy = buffer.slice(0);
+      const transfers: Transferable[] = [copy];
+      if (wasmBytes) transfers.push(wasmBytes);
+
+      const data = await postWorkerRequest<{
+        id: number;
+        bpm?: number;
+        beatsPerBar?: number;
+        tracks?: ParsedMidiTrack[];
+        engine?: 'rust-wasm' | 'js';
+        error?: string;
+      }>(worker, { type: 'midi', id: reqId, buffer: copy, wasmBytes }, transfers);
+
+      if (data.tracks) {
+        return {
+          bpm: data.bpm ?? 120,
+          beatsPerBar: data.beatsPerBar ?? 4,
+          tracks: data.tracks,
+          engine: data.engine ?? 'rust-wasm',
+        };
+      }
+    } catch (err) {
+      // Propagate genuine invalid-MIDI errors cleanly instead of silently failing twice
+      if (err instanceof Error && /MIDI|header/i.test(err.message)) {
+        throw err;
+      }
+    }
+  }
+
+  const parsed = parseStandardMidiFile(buffer);
+  return { ...parsed, engine: 'js' };
+}
+
+/**
+ * Off-main-thread Viterbi DP guitar fingering solver powered by Rust WASM
+ * (`crates/dsp-wasm/src/tab_engine.rs`) with automatic JS fallback.
+ */
+export async function solveOptimalGuitarFingeringAsync(
+  events: RawNoteEvent[],
+  options?: {
+    tuning?: number[];
+    maxFret?: number;
+    preference?: PositionPreference;
+  }
+): Promise<FingeringSolveAsyncResult> {
+  const worker = getTranscribeWorker();
+  if (worker) {
+    try {
+      const reqId = ++transcribeReqSeq;
+      const wasmBytes = await getWorkerWasmPayload();
+      const transfers: Transferable[] = wasmBytes ? [wasmBytes] : [];
+
+      const data = await postWorkerRequest<{
+        id: number;
+        solved?: SolvedEvent[];
+        engine?: 'rust-wasm' | 'js';
+        elapsedMs?: number;
+        error?: string;
+      }>(
+        worker,
+        {
+          type: 'solve',
+          id: reqId,
+          events,
+          tuning: options?.tuning,
+          maxFret: options?.maxFret,
+          preference: options?.preference,
+          wasmBytes,
+        },
+        transfers
+      );
+
+      if (data.solved) {
+        return {
+          solved: data.solved,
+          engine: data.engine ?? 'rust-wasm',
+          elapsedMs: data.elapsedMs ?? 0,
+        };
+      }
+    } catch {
+      // Fall back to main-thread JS solver below
+    }
+  }
+
+  const t0 = performance.now();
+  const solved = solveOptimalGuitarFingering(events, options);
+  return {
+    solved,
+    engine: 'js',
+    elapsedMs: Number((performance.now() - t0).toFixed(2)),
+  };
 }
 
 /**
@@ -277,22 +418,29 @@ export async function transcribeAudioBufferToEvents(
     );
 
     // Mix down to mono
-    const mono = new Float32Array(maxSamples);
-    const ch0 = decoded.getChannelData(0);
-    if (decoded.numberOfChannels > 1) {
-      const ch1 = decoded.getChannelData(1);
-      for (let i = 0; i < maxSamples; i += 1) {
-        mono[i] = 0.5 * (ch0[i] + ch1[i]);
+    const mixMono = () => {
+      const buf = new Float32Array(maxSamples);
+      const ch0 = decoded.getChannelData(0);
+      if (decoded.numberOfChannels > 1) {
+        const ch1 = decoded.getChannelData(1);
+        for (let i = 0; i < maxSamples; i += 1) {
+          buf[i] = 0.5 * (ch0[i] + ch1[i]);
+        }
+      } else {
+        buf.set(ch0.subarray(0, maxSamples));
       }
-    } else {
-      mono.set(ch0.subarray(0, maxSamples));
-    }
+      return buf;
+    };
 
-    // Fast path: background Web Worker + Rust WASM FFT-YIN (0ms main-thread block!)
-    const workerRes = await runTranscribeInWorker(mono.slice(), sampleRate);
+    // Fast path: transfer mono directly to background Web Worker + Rust WASM (zero redundant copy!)
+    const workerMono = mixMono();
+    const workerRes = await runTranscribeInWorker(workerMono, sampleRate);
     if (workerRes) {
       return workerRes;
     }
+
+    // Re-mix only if worker was unavailable or failed after transfer
+    const mono = workerMono.buffer.byteLength > 0 ? workerMono : mixMono();
 
     const winSize = 2048;
     const hopSize = 512;

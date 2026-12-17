@@ -836,34 +836,13 @@ export function useAlphaTab(
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
       const store = useStudioStore.getState();
-      if (store.showAlphaTexModal) return;
 
-      if (e.key === 't' || e.key === 'T') {
-        e.preventDefault();
-        store.setShowTunerModal(!store.showTunerModal);
-        return;
-      }
-
-      if (e.key === 'p' || e.key === 'P') {
-        e.preventDefault();
-        store.togglePedalboardModal();
-        return;
-      }
-
+      // Always allow Escape to dismiss any open modal cleanly (even when an input has focus)
       if (e.key === 'Escape') {
-        if (store.showPedalboardModal) {
+        if (store.showAlphaTexModal) {
+          store.setShowAlphaTexModal(false);
+        } else if (store.showPedalboardModal) {
           store.setShowPedalboardModal(false);
         } else if (store.showMidiModal) {
           store.setShowMidiModal(false);
@@ -885,13 +864,52 @@ export function useAlphaTab(
         return;
       }
 
+      const target = e.target as HTMLElement | null;
       if (
-        store.showTunerModal ||
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      // Prevent stacking modals on top of each other; allow each toggle key to close its own modal
+      const anyOtherModalOpen = (
+        except?: 'tuner' | 'pedalboard' | 'shortcuts'
+      ) =>
+        store.showAlphaTexModal ||
         store.showMidiModal ||
         store.showTranscribeModal ||
         store.showCapoModal ||
-        store.showStatsModal
-      ) {
+        store.showStatsModal ||
+        (except !== 'tuner' && store.showTunerModal) ||
+        (except !== 'pedalboard' && store.showPedalboardModal) ||
+        (except !== 'shortcuts' && store.showShortcutsModal);
+
+      if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (anyOtherModalOpen('tuner')) return;
+        e.preventDefault();
+        store.setShowTunerModal(!store.showTunerModal);
+        return;
+      }
+
+      if ((e.key === 'p' || e.key === 'P') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (anyOtherModalOpen('pedalboard')) return;
+        e.preventDefault();
+        store.togglePedalboardModal();
+        return;
+      }
+
+      if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (anyOtherModalOpen('shortcuts')) return;
+        e.preventDefault();
+        store.setShowShortcutsModal(!store.showShortcutsModal);
+        return;
+      }
+
+      if (anyOtherModalOpen()) {
         return;
       }
 

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileMusic,
   FolderOpen,
@@ -57,8 +57,15 @@ export function LibrarySidebar({
   const [query, setQuery] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const desktopMode = isTauriDesktop();
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = window.setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeleteId]);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -175,8 +182,18 @@ export function LibrarySidebar({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.searchPlaceholder}
-              className="h-8 w-full rounded-lg border border-white/10 bg-[#171c29] pr-2.5 pl-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-amber-500/60"
+              className="h-8 w-full rounded-lg border border-white/10 bg-[#171c29] pr-7 pl-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-amber-500/60"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:bg-white/10 hover:text-zinc-200"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -335,7 +352,7 @@ export function LibrarySidebar({
                             className={`rounded p-1 transition ${
                               tab.favorite
                                 ? 'text-amber-400'
-                                : 'text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-amber-300'
+                                : 'text-zinc-500 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-amber-300'
                             }`}
                           >
                             <Star
@@ -346,12 +363,29 @@ export function LibrarySidebar({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              void onDeleteTab(tab.id);
+                              if (confirmDeleteId === tab.id) {
+                                setConfirmDeleteId(null);
+                                void onDeleteTab(tab.id);
+                              } else {
+                                setConfirmDeleteId(tab.id);
+                              }
                             }}
-                            title={t.removeFromLibrary}
-                            className="rounded p-1 text-zinc-600 opacity-0 transition group-hover:opacity-100 hover:bg-rose-500/15 hover:text-rose-400"
+                            title={
+                              confirmDeleteId === tab.id
+                                ? t.confirmRemoveTab
+                                : t.removeFromLibrary
+                            }
+                            className={`rounded transition ${
+                              confirmDeleteId === tab.id
+                                ? 'bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-950'
+                                : 'p-1 text-zinc-500 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-rose-500/15 hover:text-rose-400'
+                            }`}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            {confirmDeleteId === tab.id ? (
+                              t.confirmDeleteShort
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
                           </button>
                         </div>
                       </div>

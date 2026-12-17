@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Cable, Play, Radio, RotateCcw, Trash2, X } from 'lucide-react';
 import type { MidiActionId, MidiFootswitchState } from '@/hooks/useMidiFootswitch';
 import { useI18n } from '@/i18n/useI18n';
@@ -25,10 +26,24 @@ export function MidiControlModal({ midi }: MidiControlModalProps) {
   const open = useStudioStore((s) => s.showMidiModal);
   const setOpen = useStudioStore((s) => s.setShowMidiModal);
 
+  useEffect(() => {
+    if (!open && midi.learningAction) {
+      midi.cancelLearn();
+    }
+  }, [open, midi]);
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          midi.cancelLearn();
+          setOpen(false);
+        }
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+    >
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#141925] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
